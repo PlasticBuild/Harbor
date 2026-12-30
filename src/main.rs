@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 mod dns;
+mod filter;
 mod session;
+mod tray;
 mod update;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 static DARK: AtomicBool = AtomicBool::new(true);
@@ -258,7 +260,7 @@ unsafe fn update(h: HWND) {
 }
 unsafe fn act(h: HWND, id: usize) {
     if id == 8 {
-        ShowWindow(h, SW_MINIMIZE);
+        tray::hide(h);
         return;
     }
     if id == 9 {
@@ -282,6 +284,9 @@ unsafe fn act(h: HWND, id: usize) {
             wide(&update::status()).as_ptr(),
         );
         AppendMenuW(m, 0, 10, w!("Check for updates"));
+        AppendMenuW(m, MF_SEPARATOR, 0, null());
+        AppendMenuW(m, MF_DISABLED, 0, wide(&filter::status()).as_ptr());
+        AppendMenuW(m, 0, 13, w!("Refresh AdGuard filter"));
         if matches!(mode, Missing | Ready) {
             AppendMenuW(m, MF_SEPARATOR, 0, null());
             AppendMenuW(m, 0, 3, w!("Refresh network"));
@@ -293,6 +298,8 @@ unsafe fn act(h: HWND, id: usize) {
                 w!("Start Wi-Fi hotspot"),
             );
         }
+        AppendMenuW(m, MF_SEPARATOR, 0, null());
+        tray::items(m);
         let mut r = RECT::default();
         GetWindowRect(GetDlgItem(h, 3), &mut r);
         let n = TrackPopupMenu(m, TPM_RETURNCMD, r.left, r.bottom, 0, h, null());
@@ -304,6 +311,18 @@ unsafe fn act(h: HWND, id: usize) {
     } else {
         id
     };
+    if id == 11 {
+        tray::toggle(h);
+        return;
+    }
+    if id == 12 {
+        PostMessageW(h, tray::QUIT, 0, 0);
+        return;
+    }
+    if id == 13 {
+        filter::refresh(true);
+        return;
+    }
     if id == 10 {
         update::check();
         MessageBoxW(h,wide(&format!("{}\n\nHarbor checks at startup and every 12 hours. Open More again for the result. Verified updates install on exit when running without administrator privileges.",update::status())).as_ptr(),w!("Automatic updates"),MB_OK);
@@ -452,6 +471,14 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
             }
             return HTCLIENT as isize;
         }
+        tray::EVENT => tray::event(h, lp as u32),
+        msg if tray::restarted(msg) => {
+            tray::add(h);
+        }
+        WM_TIMER if wp == 3 => {
+            tray::add(h);
+        }
+        WM_TIMER if wp == 4 => filter::refresh(false),
         WM_TIMER if wp == 2 => update::check(),
         WM_TIMER => {
             let change = APP.with_borrow_mut(|a| {
@@ -480,6 +507,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
             if change == 2 {
                 DestroyWindow(h);
             } else if change == 1 {
+                tray::refresh(h);
                 update(h)
             }
         }
@@ -543,13 +571,19 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
             let a = a.as_ref().unwrap();
             paint(h, &a.v, a.busy)
         }),
-        WM_CLOSE => {
+        WM_CLOSE => tray::hide(h),
+        WM_SYSCOMMAND if wp as u32 & 0xfff0 == SC_MINIMIZE => tray::hide(h),
+        tray::QUIT => {
             let (busy, live) = APP.with_borrow(|a| {
                 let a = a.as_ref().unwrap();
                 (a.busy, matches!(a.v.mode, Live | Local | Lan))
             });
+            if busy {
+                tray::show(h);
+            }
             if !busy {
                 if live {
+                    tray::show(h);
                     APP.with_borrow_mut(|a| a.as_mut().unwrap().closing = true);
                     act(h, 1)
                 } else {
@@ -557,7 +591,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
                 }
             }
         }
-        WM_DESTROY => PostQuitMessage(0),
+        WM_DESTROY => {
+            tray::remove(h);
+            PostQuitMessage(0)
+        }
         _ => return DefWindowProcW(h, msg, wp, lp),
     }
     0
@@ -565,6 +602,16 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
 fn main() {
     unsafe {
         let args: Vec<_> = std::env::args().collect();
+        let hidden = args.get(1).is_some_and(|v| v == "--tray");
+        if args.len() == 1 || hidden {
+            let old = FindWindowW(w!("HarborWindow"), w!("Harbor  |  DNS filter"));
+            if !old.is_null() {
+                if !hidden {
+                    tray::show(old)
+                }
+                return;
+            }
+        }
         if let Some(i) = args
             .get(1)
             .and_then(|a| a.parse::<usize>().ok())
@@ -656,8 +703,12 @@ fn main() {
         update(h);
         SetTimer(h, 1, 180, None);
         SetTimer(h, 2, 43200000, None);
+        SetTimer(h, 4, 3600000, None);
+        filter::refresh(false);
         update::check();
-        ShowWindow(h, SW_SHOW);
+        if !tray::add(h) || !hidden {
+            ShowWindow(h, SW_SHOW);
+        }
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             if IsDialogMessageW(h, &msg) == 0 {

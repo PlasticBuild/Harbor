@@ -151,9 +151,11 @@ fn resolve(q: &[u8], tcp: bool, count: bool) -> Option<Vec<u8>> {
     if name.ends_with(".harbor-check.test") {
         return Some(reply(q, end, 0));
     }
-    let local = RULES
-        .iter()
-        .any(|r| name == *r || name.strip_suffix(r).is_some_and(|p| p.ends_with('.')));
+    let local = crate::filter::decision(&name).unwrap_or_else(|| {
+        RULES
+            .iter()
+            .any(|r| name == *r || name.strip_suffix(r).is_some_and(|p| p.ends_with('.')))
+    });
     let (_, first, next) = selected();
     let a = if local {
         reply(q, end, 0)

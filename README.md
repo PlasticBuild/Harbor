@@ -1,8 +1,20 @@
-# Harbor 0.3.0
+# Harbor 0.4.0
 
 [Download Harbor.exe for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/latest/download/Harbor.exe) · [Releases and checksums](https://github.com/PlasticBuild/Harbor-DNS/releases)
 
 Harbor is a desktop DNS filter for a home network, one Windows PC or a Windows hotspot. The unsigned executable runs without installing Rust. The UI, DNS relay and hotspot controls are Rust. The embedded Windows PowerShell helper handles adapter detection, IPv4 DNS settings and recovery.
+
+## Tray and sign-in
+
+Choose More > Start with Windows to start in the notification area when your account signs in. The same toggle is in the tray menu. Leave the executable in place. Startup opens the tray app with filtering off. Network modes still require an explicit start and administrator confirmation.
+
+Click the tray icon to open Harbor. Closing or minimizing hides the window while active DNS service continues. Right-click the icon for filter status, manual refresh, sign-in startup and Quit Harbor. Quit stops the running session and exits the app. Windows may put the icon under the hidden icons arrow.
+
+## AdGuard DNS filter
+
+Harbor downloads the [official DNS filter](https://github.com/AdguardTeam/AdGuardSDNSFilter) separately from app releases. The original list and license notice stay in %LOCALAPPDATA%\Harbor-DNS\AdGuardDNS.txt. On startup and hourly it checks whether the cache is at least six hours old. A successful refresh takes effect without restarting. If validation or download fails, the last working rules remain available. Use Refresh AdGuard filter to check immediately.
+
+Both AdGuard profiles apply the downloaded DNS suffix rules, supported exceptions and important rules. Complex expressions and unsupported modifiers are skipped. Other profiles keep their existing local rules. Choosing a profile does not disable independent filtering at the upstream provider.
 
 ## Automatic updates
 
@@ -10,7 +22,7 @@ Keep the portable EXE in a writable folder. Open Harbor normally. It checks the 
 
 Harbor verifies the RSA signature on the release version and SHA-256 digest against the embedded public key. Only newer verified builds install. The updater waits until exit to replace the file and leaves the previous version in a .bak file. Open Harbor again to use the new version. Elevated sessions check only. If needed, launch without administrator privileges, wait for the verified message and exit. An update signature is separate from Windows Authenticode. Windows may still show an unknown publisher warning.
 
-Drag the top left of the window to move it. Minimize and close are in the header. Restore router settings before stopping a LAN session that other devices depend on.
+Drag the top left of the window to move it. Use Quit Harbor for a full exit to apply an update. Restore router settings before stopping a LAN session that other devices depend on.
 
 ## Existing LAN • keep Roku on normal Wi-Fi
 
@@ -35,7 +47,7 @@ In PC-only and hotspot modes the app listens only on 127.0.0.1 port 53 over UDP 
 
 Each session counts requests handled by the relay, including host traffic and repeat requests. Blocked counts local denials and upstream zero-address answers. NXDOMAIN replies are ambiguous and excluded from the blocked count. The app keeps no DNS history. It estimates savings as 50 decimal KB per block, a placeholder assumption. A blocked lookup may save zero bytes or much more. Counts reset on a new session.
 
-Harbor includes 27 domain rules and their subdomains. Choose AdGuard or Control D for broader ad lists. Family profiles may also restrict adult content. Security and standard DNS profiles rely on Harbor's small list for ads. Presets use one provider at a time. Unmatched lookups go to the selected public provider over standard unencrypted DNS. In PC-only and hotspot modes Windows also receives its secondary address as a fallback if the relay stops. Fallback, IPv6 DNS, browser secure DNS, caches, VPNs and devices with their own DNS can bypass local rules and counters. Some channels may stop working. Ads served with video content can still play.
+Harbor includes 27 built-in domain rules and their subdomains. Choose AdGuard or Control D for broader ad lists. Family profiles may also restrict adult content. Security and standard DNS profiles rely on Harbor's small list for ads. Presets use one provider at a time. Unmatched lookups go to the selected public provider over standard unencrypted DNS. In PC-only and hotspot modes Windows also receives its secondary address as a fallback if the relay stops. Fallback, IPv6 DNS, browser secure DNS, caches, VPNs and devices with their own DNS can bypass local rules and counters. Some channels may stop working. Ads served with video content can still play.
 
 ## Recovery
 
