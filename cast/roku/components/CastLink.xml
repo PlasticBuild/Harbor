@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="CastLink" extends="Task">
+  <interface>
+    <field id="endpoint" type="string"/>
+    <field id="pin" type="string"/>
+    <field id="action" type="string" alwaysNotify="true"/>
+    <field id="reply" type="assocarray" alwaysNotify="true"/>
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/Link.brs"/>
+</component>

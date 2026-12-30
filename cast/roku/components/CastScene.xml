@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="CastScene" extends="Scene" backExitsScene="true">
+  <script type="text/brightscript" uri="pkg:/components/CastScene.brs"/>
+  <script type="text/brightscript" uri="pkg:/components/Controls.brs"/>
+  <children>
+    <Rectangle color="0x0b1520ff" width="1280" height="720"/>
+    <Group id="welcome">
+      <Rectangle translation="[84,106]" width="10" height="18" color="0x76e6ccff"/>
+      <Rectangle translation="[101,95]" width="10" height="29" color="0x76e6ccff"/>
+      <Rectangle translation="[118,83]" width="10" height="41" color="0x76e6ccff"/>
+      <Label translation="[154,78]" text="Harbor Cast" font="font:LargeBoldSystemFont"/>
+      <Label translation="[85,194]" text="Connect your PC" font="font:LargeBoldSystemFont"/>
+      <Label translation="[85,258]" text="1    Run Harbor Cast on Windows. Use the same private network." color="0xc2d3e1ff"/>
+      <Label translation="[85,318]" text="2    Press OK to enter the PC address and pairing code." color="0xc2d3e1ff"/>
+      <Label translation="[85,378]" text="3    Maximize your browser on the main screen and press F8." color="0xc2d3e1ff"/>
+      <Rectangle translation="[85,492]" width="1100" height="78" color="0x193648ff"/>
+      <Label id="status" translation="[115,510]" width="1050" height="42" text="OK    Pair with Windows" font="font:MediumBoldSystemFont" color="0x76e6ccff"/>
+      <Label translation="[85,616]" text="F9 stops sharing. Only use trusted Wi-Fi. The stream is unencrypted." font="font:SmallSystemFont" color="0xa1b5c6ff"/>
+    </Group>
+    <Poster id="front" width="1280" height="720" loadDisplayMode="scaleToFit" visible="false"/>
+    <Poster id="spare" width="1280" height="720" loadDisplayMode="scaleToFit" visible="false"/>
+    <Video id="player" width="1280" height="720" visible="false" enableUI="false"/>
+    <Group id="bar" visible="false">
+      <Rectangle translation="[0,625]" width="1280" height="95" color="0x081621ef"/>
+      <Label id="guide" translation="[60,640]" width="1170" height="40" color="0x76e6ccff" font="font:SmallBoldSystemFont"/>
+    </Group>
+    <Timer id="refresh" duration="0.28" repeat="true"/>
+    <Timer id="fade" duration="4" repeat="false"/>
+    <Timer id="watchdog" duration="18" repeat="false"/>
+  </children>
+</component>

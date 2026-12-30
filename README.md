@@ -1,5 +1,7 @@
 # Harbor 0.5.0
 
+[Harbor Cast • Stream a Windows browser to Roku and control it with your remote](cast/README.md)
+
 [RSG 2.0 preview for Roku OS 16+](harbor-rsg/README.md)
 
 **Roku project** · [Harbor Reader 0.3.0](roku/README.md) · [Roku sideload ZIP](https://github.com/PlasticBuild/Harbor-DNS/releases/download/reader-v0.3.0/Harbor-Reader-Roku-0.3.0.zip)
