@@ -63,7 +63,7 @@ sub fetch()
                 if pg.rows.count()=0 then addLine(pg,"Empty document.","","text")
             else
                 pg=readHtml(body,url,m.top.allowJs)
-                if pg.ran=0 and len(body)<=240000 then pg.sourceText=body
+                if len(body)<=240000 then pg.sourceText=body
             end if
             m.top.pageOut=pg
             return

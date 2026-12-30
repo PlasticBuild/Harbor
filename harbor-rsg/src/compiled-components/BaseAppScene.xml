@@ -6,6 +6,7 @@
   <script type="text/brightscript" uri="BaseAppScene.brs"/>
   <children>
     <HarborRsg id="harborRsg"/>
+    <Timer id="startup" duration="25" repeat="false"/>
     <Timer id="limit" duration="5" repeat="false"/>
     <Rectangle width="1280" height="720" color="0x0c1823ff"/>
     <Rectangle translation="[72,72]" width="8" height="18" color="0x70e5caff"/>

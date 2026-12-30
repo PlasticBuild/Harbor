@@ -10,6 +10,8 @@ sub init()
     m.nav=["Start page","Open address","Bookmarks","Save page","Script lab","Inline JS: on","Help"]
     m.inline=true
     m.player=m.top.findNode("player")
+    m.startup=m.top.findNode("startup")
+    m.startup.observeField("fire","startupExpired")
     m.player.observeField("state","playbackChanged")
     m.side=makeRows("sidebar",7,60,262)
     m.lines=makeRows("items",5,64,836)
@@ -127,7 +129,8 @@ sub visit(s as string,refresh as boolean)
     if s="reader:rsg"
         m.reload=false
         pg=newPage("Harbor News","Offline RSG 2.0 demo")
-        pg.sourceText="<h1>Weekend guide</h1><aside class='ad-slot'>Banner ad</aside><p>Tonight: Orbit &amp; North</p><div data-ad-slot='2'>Sponsored listing</div><a href='https://example.com/'><img alt='Visit Example'></a>"
+        pg.sourceText="<h1>Weekend guide</h1><aside class='ad-slot'>Banner ad</aside><p id='schedule'><b>Original schedule</b></p><div data-ad-slot='2'>Sponsored listing</div><a href='https://example.com/'><img alt='Visit Example'></a>"
+        pg.changes=[{id:"schedule",txt:"Tonight: Orbit & North"}]
         startReader(pg)
         return
     end if
@@ -152,6 +155,8 @@ sub visit(s as string,refresh as boolean)
         m.player.content=content
         m.player.visible=true
         m.player.setFocus(true)
+        m.started=false
+        m.startup.control="start"
         m.player.control="play"
         return
     end if
@@ -166,7 +171,15 @@ sub visit(s as string,refresh as boolean)
     m.fetcher.control="run"
 end sub
 
+sub startupExpired()
+    if not m.player.visible or m.started then return
+    stopPlayback()
+    m.notice="No playback after 25 seconds. Check the connection or try another source."
+    draw()
+end sub
+
 sub stopPlayback()
+    m.startup.control="stop"
     m.player.visible=false
     m.player.control="stop"
     m.top.setFocus(true)
@@ -174,9 +187,13 @@ end sub
 
 sub playbackChanged()
     if not m.player.visible then return
-    if m.player.state="finished" or m.player.state="error"
+    if m.player.state="playing" or m.player.state="paused"
+        m.started=true
+        m.startup.control="stop"
+    else if m.player.state="finished" or m.player.state="error" or m.player.state="stopped"
         m.notice="Playback finished."
-        if m.player.state="error" then m.notice="Could not play this video. Use an accessible, unprotected MP4 or HLS URL."
+        if not m.started then m.notice="Playback ended before it started. Try a different source."
+        if m.player.state="error" then m.notice="Roku playback error "+m.player.errorCode.toStr()+". Try another source."
         stopPlayback()
         draw()
     end if
@@ -202,7 +219,10 @@ sub startReader(pg as object)
     m.notice="Reading page with RSG 2.0 ...   Back cancels"
     draw()
     m.limit.control="start"
-    m.engine.request=m.serial.toStr()+":"+sourceText
+    changes=[]
+    if pg.changes<>invalid then changes=pg.changes
+    pg.delete("changes")
+    m.engine.request=m.serial.toStr()+":"+formatJson({html:sourceText,changes:changes})
 end sub
 
 sub timedOut()
@@ -237,7 +257,13 @@ sub renderResult()
             url=address(row.href,pg.url)
             if url="" then pg.removed=pg.removed+1
         end if
+        beforeCount=pg.rows.count()
         if row.href="" or url<>"" then addLine(pg,row.text,url,row.kind)
+        if row.codec<>invalid
+            for k=beforeCount to pg.rows.count()-1
+                pg.rows[k].codec=row.codec
+            end for
+        end if
     end for
     if pg.rows.count()=0 then addLine(pg,"No readable static content.","","text")
     finishPage(pg)
@@ -418,7 +444,19 @@ function onKeyEvent(key as string,press as boolean) as boolean
             menuPick()
             return true
         else if m.page.rows[m.page.cursor].url<>""
-            visit(m.page.rows[m.page.cursor].url,false)
+            selected=m.page.rows[m.page.cursor]
+            if selected.codec<>invalid and mediaKind(selected.url)="mp4"
+                info=CreateObject("roDeviceInfo")
+                capability=info.canDecodeVideo({codec:selected.codec})
+                if capability<>invalid
+                    if capability.result=false
+                        m.notice="Unsupported video codec ("+selected.codec+"). Choose another source."
+                        draw()
+                        return true
+                    end if
+                end if
+            end if
+            visit(selected.url,false)
             return true
         end if
     else

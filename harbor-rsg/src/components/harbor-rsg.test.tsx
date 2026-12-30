@@ -5,7 +5,7 @@ import { readPage } from "../reader";
 const Reader = TestAnchorNode(HarborRsg);
 test("anchor returns the request ID and filtered rows", async () => {
     let reply = "";
-    const {dispose} = await render(() => <Reader request="7:<p>News</p><aside class='ad-slot'>Ad</aside>" result={s=>{reply=s}} />);
+    const {dispose} = await render(() => <Reader request={"7:"+JSON.stringify({html:"<p>News</p><aside class='ad-slot'>Ad</aside>"})} result={s=>{reply=s}} />);
     try {
         expect(JSON.parse(reply)).toEqual({id:"7",removed:1,rows:[{text:"News",href:"",kind:"text"}]});
     } finally { dispose(); }

@@ -1,21 +1,25 @@
-# Harbor Reader 0.4.0 • RSG 2 preview
+# Harbor Reader 0.5.0 • RSG 2 preview
 
 A standalone public-page reader for Roku OS 16.0 or newer. No PC server runs during use. This is an experimental sideload, tested on a development computer only.
 
-**Streaming limits**  Hulu, Netflix and similar shortcuts request their public web pages. They do not open the official apps or support streaming sign-in. Do not enter passwords or private URLs. No browser DOM, account cookies, protected video, or in-stream commercial removal. This app has no effect on other apps.
+**Streaming limits**  Hulu, Netflix and similar shortcuts request their public web pages. They do not open the official apps or support streaming sign-in. Do not enter passwords or private URLs. No full browser DOM, account cookies, protected video, or in-stream commercial removal. This app has no effect on other apps.
 
 ## Try it
 
 1. Check Settings → System → About for Roku OS 16.0 or newer. Follow [Roku's developer setup](https://developer.roku.com/dev/docs/developer-setup). Installing a preview replaces the currently sideloaded app. Keep a copy of the previous package if needed.
-2. Download [Harbor-Reader-RSG-0.4.0.zip](https://github.com/PlasticBuild/Harbor-DNS/releases/download/reader-v0.4.0/Harbor-Reader-RSG-0.4.0.zip) and upload it intact in the developer installer. The ZIP is assembled from the SDK build with 7-Zip. Device acceptance has not been verified. The [previous preview](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/reader-v0.3.0) remains available.
-3. Press OK on the first row. The local Weekend guide should show two ad sections hidden and a Visit Example link. Press Back to return. The second row runs the older JavaScript demo.
+2. Download [Harbor-Reader-RSG-0.5.0.zip](https://github.com/PlasticBuild/Harbor-DNS/releases/download/reader-v0.5.0/Harbor-Reader-RSG-0.5.0.zip) and upload it intact in the developer installer. The ZIP is assembled from the SDK build with 7-Zip. Device acceptance has not been verified. The [previous preview](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/reader-v0.3.0) remains available.
+3. Press OK on the first row. The local Weekend guide should show Tonight: Orbit & North after a nested text update, two ad sections hidden and a Visit Example link. Press Back to return. The second row runs the older JavaScript demo.
 4. Press * for an HTTPS address, Left for bookmarks and script settings, Replay to reload. Direct compatible unprotected HTTPS MP4 or HLS links open Roku's native player. Only play media you have permission to access.
 
 ## How it works
 
 The SDK runs bundled TypeScript on Hermes. An anchor node parses HTML with htmlparser2. It handles nested text, headings, image descriptions, labeled links, direct media sources and a short list of ad markers. These markers can miss ads or hide legitimate sections. The count measures elements hidden after downloading the page, not bandwidth saved.
 
-The RSG parser runs for HTML up to 240,000 characters when no inline script was applied. Larger documents, pages changed by the small BrightScript interpreter, and parser failures use the earlier text reader. That fallback does not apply the new element filter. Disable inline JS from the sidebar and reload to prefer RSG. Link filtering is limited to initial addresses. Redirects and player requests are outside it.
+The TypeScript DOM subset supports HTML parsing, title, ID lookup, simple tag, class, ID and attribute-presence selectors, attribute reads and textContent. Harbor applies up to 64 text changes from its limited BrightScript interpreter as plain text. The APIs are internal to the reader. Downloaded JavaScript is never executed by Hermes. HTML over 240,000 characters, excessive nesting or node counts and parser failures use the earlier text reader. That fallback does not apply the new element filter. Disable inline JS from the sidebar to skip script edits. Link filtering is limited to initial addresses. Redirects and player requests are outside it.
+
+## Playback checks
+
+When a selected MP4 source declares a recognized codec, Harbor asks Roku CanDecodeVideo before playback. A negative response skips that source. Missing hints and HLS links go straight to the player. This cannot verify profile, frame rate, resolution, audio, or the actual file. A startup timeout returns to the reader after 25 seconds. Slow networks can trigger it too. No software decoder is bundled.
 
 ## Build on Windows
 

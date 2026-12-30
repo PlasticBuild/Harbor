@@ -16,7 +16,8 @@ const Reader: AnchorNodeImplementation<typeof descriptor> = (inputs, outputs) =>
         const cut = request.indexOf(":");
         const id = request.slice(0, cut);
         try {
-            outputs.result(JSON.stringify({ id, ...readPage(request.slice(cut + 1)) }));
+            const payload=JSON.parse(request.slice(cut+1));
+            outputs.result(JSON.stringify({ id, ...readPage(payload.html,payload.changes) }));
         } catch {
             outputs.result(JSON.stringify({ id, error: true }));
         }

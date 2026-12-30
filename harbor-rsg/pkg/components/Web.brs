@@ -157,6 +157,7 @@ function readHtml(html as string,url as string,enableScripts=true as boolean) as
     if heading.count()>1 then pg.title=cleanText(heading[1])
     effects={applied:0,skipped:0,writes:[],title:pg.title}
     if enableScripts then effects=jsPage(html,pg.title)
+    pg.changes=effects.writes
     pg.ran=effects.applied
     pg.skipped=effects.skipped
     pg.title=effects.title
