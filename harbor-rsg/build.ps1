@@ -13,7 +13,7 @@ if((Get-Item $hbc).Length -lt 1000){throw "Missing bytecode"}
 Copy-Item NOTICES.txt $dir
 Push-Location $dir
 try {
-    $zip="../Harbor-Reader-RSG-0.5.0.zip"
+    $zip="../Harbor-Reader-RSG-0.6.0.zip"
     if(Test-Path $zip){throw "Move the previous ZIP before building again"}
     7z a -tzip -mx=9 $zip manifest NOTICES.txt components images source '-xr!*.map' '-xr!*.js'
     if($LASTEXITCODE){throw "ZIP failed"}

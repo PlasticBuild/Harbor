@@ -7,13 +7,15 @@ sub init()
     m.top.backgroundURI=""
     m.top.backgroundColor="0x0c1823ff"
     m.top.setFocus(true)
-    m.nav=["Start page","Open address","Bookmarks","Save page","Script lab","Inline JS: on","Help"]
+    m.nav=["Start page","Open address","Bookmarks","Save page","Script lab","Inline JS: on","Cookies: off","Help"]
+    m.cookies=false
+    m.jobId=0
     m.inline=true
     m.player=m.top.findNode("player")
     m.startup=m.top.findNode("startup")
     m.startup.observeField("fire","startupExpired")
     m.player.observeField("state","playbackChanged")
-    m.side=makeRows("sidebar",7,60,262)
+    m.side=makeRows("sidebar",8,53,262)
     m.lines=makeRows("items",5,64,836)
     m.history=[]
     m.menuFocus=false
@@ -86,7 +88,7 @@ sub draw()
     else
         m.nav[3]="Save page"
     end if
-    for i=0 to 6
+    for i=0 to 7
         paintRow(m.side[i],m.nav[i],m.menuFocus and m.navIndex=i,false)
     end for
     m.top.findNode("title").text=pg.title
@@ -105,7 +107,7 @@ sub draw()
             m.lines[i].tile.visible=false
         end if
     end for
-    badge="Reader  0.3"
+    badge="Reader  0.6"
     if pg.ran<>invalid then badge="JS   "+pg.ran.toStr()+" run    "+pg.skipped.toStr()+" skipped"
     m.top.findNode("mode").text=badge+"     /     "+(pg.cursor+1).toStr()+" of "+pg.rows.count().toStr()
     hint="Left opens the menu. Right skips to the next group."
@@ -125,11 +127,11 @@ sub navigate(pg as object)
     draw()
 end sub
 
-sub visit(s as string,refresh as boolean)
+sub visit(s as string,refresh as boolean,queryField="" as string,queryText="" as string)
     if s="reader:rsg"
         m.reload=false
         pg=newPage("Harbor News","Offline RSG 2.0 demo")
-        pg.sourceText="<h1>Weekend guide</h1><aside class='ad-slot'>Banner ad</aside><p id='schedule'><b>Original schedule</b></p><div data-ad-slot='2'>Sponsored listing</div><a href='https://example.com/'><img alt='Visit Example'></a>"
+        pg.sourceText="<h1>Weekend guide</h1><aside class='ad-slot'>Banner ad</aside><p id='schedule'><b>Original schedule</b></p><div data-ad-slot='2'>Sponsored listing</div><a href='https://example.com/'><img alt='Visit Example'></a><form><input type='password'></form>"
         pg.changes=[{id:"schedule",txt:"Tonight: Orbit & North"}]
         startReader(pg)
         return
@@ -164,11 +166,22 @@ sub visit(s as string,refresh as boolean)
     m.busy=true
     m.notice="Loading "+webHost(url)+" ...   Back cancels"
     draw()
-    m.fetcher=CreateObject("roSGNode","FetchPage")
-    m.fetcher.addressIn=url
-    m.fetcher.allowJs=m.inline
+    m.jobId=m.jobId+1
+    fresh=(m.fetcher=invalid)
+    if fresh
+        m.fetcher=CreateObject("roSGNode","FetchPage")
+        m.fetcher.cookies=m.cookies
+    end if
     m.fetcher.observeField("pageOut","receive")
-    m.fetcher.control="run"
+    m.fetcher.request={url:url,serial:m.jobId,allowJs:m.inline,queryField:queryField,queryText:queryText}
+    if fresh then m.fetcher.control="run"
+end sub
+
+sub resetWorker()
+    if m.fetcher=invalid then return
+    m.fetcher.unobserveField("pageOut")
+    m.fetcher.control="stop"
+    m.fetcher=invalid
 end sub
 
 sub startupExpired()
@@ -257,6 +270,15 @@ sub renderResult()
             url=address(row.href,pg.url)
             if url="" then pg.removed=pg.removed+1
         end if
+        if row.form<>invalid
+            if row.form.type="search"
+                target=searchAction(row.form.action,pg.url)
+                if target<>""
+                    if pg.rows.count()<160 then pg.rows.push({label:"Search this site",kind:"link",url:target,queryField:row.form.field})
+                end if
+                row.text=""
+            end if
+        end if
         beforeCount=pg.rows.count()
         if row.href="" or url<>"" then addLine(pg,row.text,url,row.kind)
         if row.codec<>invalid
@@ -288,7 +310,11 @@ end sub
 sub keyboard(which as string)
     m.editKind=which
     dlg=CreateObject("roSGNode","StandardKeyboardDialog")
-    if which="script"
+    if which="search"
+        dlg.title="Public search on "+webHost(m.searchTarget)+". No passwords."
+        dlg.text=""
+        dlg.buttons=["Search","Cancel"]
+    else if which="script"
         dlg.title="JavaScript subset   /   No network access"
         dlg.text=m.sample
         dlg.buttons=["Run","Cancel"]
@@ -310,7 +336,15 @@ sub entered()
     dlg.close=true
     m.top.setFocus(true)
     if selection<>0 then return
-    if m.editKind="script"
+    if m.editKind="search"
+        value=value.trim()
+        if value="" or len(value)>120
+            m.notice="Enter 1 to 120 characters."
+            draw()
+            return
+        end if
+        visit(m.searchTarget,false,m.searchField,value)
+    else if m.editKind="script"
         m.sample=value
         r=jsRun(value)
         pg=newPage("Script lab","")
@@ -371,8 +405,20 @@ sub menuPick()
         if m.inline then m.nav[5]="Inline JS: on"
         m.notice="Reopen a page to apply this session setting."
         draw()
+    else if m.navIndex=6
+        resetWorker()
+        m.cookies=not m.cookies
+        m.nav[6]="Cookies: off"
+        m.notice="Cookie session closed. Previously loaded pages may remain in Back history."
+        if m.cookies
+            m.nav[6]="Cookies: on"
+            m.notice="Cookies enabled for one site at a time. Reload to apply."
+        end if
+        draw()
     else
         pg=newPage("How to use Harbor","")
+        addLine(pg,"Cookies are optional. Switch off to end the session.","","text")
+        addLine(pg,"Public searches send your terms in the URL.","","text")
         addLine(pg,"Open address accepts a website name or HTTPS URL.","","text")
         addLine(pg,"Select a link with OK. Back returns to the prior page.","","text")
         addLine(pg,"Domain rules remove some ad and tracking links.","","text")
@@ -397,8 +443,7 @@ function onKeyEvent(key as string,press as boolean) as boolean
                 m.pending=invalid
                 m.limit.control="stop"
             else
-                m.fetcher.unobserveField("pageOut")
-                m.fetcher.control="stop"
+                resetWorker()
             end if
             m.busy=false
             m.notice="Request cancelled."
@@ -434,7 +479,7 @@ function onKeyEvent(key as string,press as boolean) as boolean
         delta=1
         if key="up" then delta=-1
         if m.menuFocus
-            m.navIndex=(m.navIndex+delta+7) mod 7
+            m.navIndex=(m.navIndex+delta+8) mod 8
         else
             count=m.page.rows.count()
             m.page.cursor=(m.page.cursor+delta+count) mod count
@@ -445,6 +490,12 @@ function onKeyEvent(key as string,press as boolean) as boolean
             return true
         else if m.page.rows[m.page.cursor].url<>""
             selected=m.page.rows[m.page.cursor]
+            if selected.queryField<>invalid
+                m.searchTarget=selected.url
+                m.searchField=selected.queryField
+                keyboard("search")
+                return true
+            end if
             if selected.codec<>invalid and mediaKind(selected.url)="mp4"
                 info=CreateObject("roDeviceInfo")
                 capability=info.canDecodeVideo({codec:selected.codec})

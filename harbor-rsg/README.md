@@ -1,4 +1,4 @@
-# Harbor Reader 0.5.0 • RSG 2 preview
+# Harbor Reader 0.6.0 • RSG 2 preview
 
 A standalone public-page reader for Roku OS 16.0 or newer. No PC server runs during use. This is an experimental sideload, tested on a development computer only.
 
@@ -7,9 +7,19 @@ A standalone public-page reader for Roku OS 16.0 or newer. No PC server runs dur
 ## Try it
 
 1. Check Settings → System → About for Roku OS 16.0 or newer. Follow [Roku's developer setup](https://developer.roku.com/dev/docs/developer-setup). Installing a preview replaces the currently sideloaded app. Keep a copy of the previous package if needed.
-2. Download [Harbor-Reader-RSG-0.5.0.zip](https://github.com/PlasticBuild/Harbor-DNS/releases/download/reader-v0.5.0/Harbor-Reader-RSG-0.5.0.zip) and upload it intact in the developer installer. The ZIP is assembled from the SDK build with 7-Zip. Device acceptance has not been verified. The [previous preview](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/reader-v0.3.0) remains available.
+2. Download [Harbor-Reader-RSG-0.6.0.zip](https://github.com/PlasticBuild/Harbor-DNS/releases/download/reader-v0.6.0/Harbor-Reader-RSG-0.6.0.zip) and upload it intact in the developer installer. The ZIP is assembled from the SDK build with 7-Zip. Device acceptance has not been verified. The [previous preview](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/reader-v0.5.0) remains available.
 3. Press OK on the first row. The local Weekend guide should show Tonight: Orbit & North after a nested text update, two ad sections hidden and a Visit Example link. Press Back to return. The second row runs the older JavaScript demo.
 4. Press * for an HTTPS address, Left for bookmarks and script settings, Replay to reload. Direct compatible unprotected HTTPS MP4 or HLS links open Roku's native player. Only play media you have permission to access.
+
+## Cookie sessions and forms
+
+Press Left and select Cookies to opt in, then reload with Replay. Cookies start off. A background worker reuses a native Roku HTTP transfer for consecutive page requests to one hostname. Changing the requested host clears the old cache. Toggling off or cancelling a download ends the worker. Cookies are not saved to the registry or passed to scripts or the video player. Native redirects are handled by Roku. This is not a full browser cookie policy. Going Back can still show earlier pages.
+
+Select Search this site on supported pages to type a public search with the remote. Only simple HTTPS GET searches with one recognized query field and a same-host destination are supported. Terms appear in the URL, history and any bookmark you create. Avoid personal information. Pages with hidden fields, complex forms or JavaScript submissions may not work.
+
+The offline demo includes a password form that becomes a sign-in notice. No password field or credential submission is provided. Provider authentication, subscription checks, protected playback and in-stream ad removal remain unsupported. Use the official app for account access.
+
+Hardware checks still needed include cookie retention and clearing on a test site, URL encoding with the Roku keyboard, video playback and installation.
 
 ## How it works
 

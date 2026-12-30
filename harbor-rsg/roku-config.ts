@@ -19,7 +19,7 @@ const configuration: RokuConfig = {
         manifestEntries: {
             title: buildType === "production" ? "Harbor Reader" : `Harbor Reader (${buildType})`,
             major_version: 0,
-            minor_version: 5,
+            minor_version: 6,
             build_version: 0,
             ui_resolutions: "hd",
             uri_resolution_autosub: "*,sd,hd,fhd",

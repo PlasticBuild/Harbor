@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <component name="FetchPage" extends="Task">
   <interface>
-    <field id="addressIn" type="string"/>
+    <field id="request" type="assocarray" alwaysNotify="true"/>
     <field id="pageOut" type="assocarray" alwaysNotify="true"/>
-    <field id="allowJs" type="boolean" value="true"/>
+    <field id="cookies" type="boolean" value="false"/>
   </interface>
   <script type="text/brightscript" uri="pkg:/components/Engine.brs"/>
   <script type="text/brightscript" uri="pkg:/components/Runtime.brs"/>

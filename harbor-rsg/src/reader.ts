@@ -1,7 +1,8 @@
+import { inspectForm, type FormInfo } from "./forms";
 import { DOMParser, videoCodec } from "./dom";
 
-type Row = { text: string; href: string; kind: string; codec?: string };
-const ignored = new Set(["head","script","style","svg","template","iframe","form","object","canvas"]);
+type Row = { text: string; href: string; kind: string; codec?: string; form?: FormInfo };
+const ignored = new Set(["head","script","style","svg","template","iframe","object","canvas"]);
 const blocks = new Set(["article","main","header","footer","section","div","p","br","li","tr","hr","blockquote","figure","figcaption","nav","summary","pre"]);
 const ad = /(?:^|\s)(?:advertisement|ad-slot|ad-banner|sponsored-content|adsbygoogle|advertising|sponsored)(?:\s|$)/i;
 
@@ -26,12 +27,22 @@ export function readPage(html: string, changes: {id:string;txt:string}[] = []) {
         const target=doc.getElementById(change.id);
         if (target) target.textContent=change.txt.slice(0,512);
     }
-    doc.visit(({name,attrs:a})=>{
+    doc.visit(el=>{
+            const {name,attrs:a}=el;
             if (++depth > 96) throw Error("Nesting limit");
             if (hidden) { hidden++; return; }
             if (ignored.has(name) || a.hidden !== undefined || a["aria-hidden"] === "true") { hidden=1; return; }
             if (ad.test([a.id,a.class,a["aria-label"]].join(" ")) || a["data-ad-slot"] !== undefined) {
                 removed++; hidden=1; return;
+            }
+            if (name === "form") {
+                flush();
+                const form=inspectForm(el);
+                if (form && rows.length<160) {
+                    const text=form.type==="search" ? "Search this site" : "Sign-in requires the official app";
+                    rows.push({text,href:"",kind:form.type==="search"?"link":"text",form});
+                }
+                hidden=1; return;
             }
             if (name === "a") {
                 flush();

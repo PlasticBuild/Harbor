@@ -69,6 +69,21 @@ function address(raw as string, base as string) as string
     return "https://"+host+pathOut+suffix
 end function
 
+function searchURL(target as string,field as string,escaped as string) as string
+    if not rx("^(q|query|search|term|s|keyword|keywords)$").isMatch(field) then return ""
+    if not rx("^([a-z0-9._~-]|%[0-9a-f]{2})+$").isMatch(escaped) then return ""
+    return address(target+"?"+field+"="+escaped,"")
+end function
+
+function searchAction(raw as string,base as string) as string
+    if webHost(base)="" then return ""
+    if raw="" then raw=base.split("?")[0]
+    target=address(raw,base)
+    if target="" or webHost(target)<>webHost(base) then return ""
+    if instr(1,target,"?")>0 or mediaKind(target)<>"" then return ""
+    return target
+end function
+
 function mediaKind(url as string) as string
     if webHost(url)="" then return ""
     path=lcase(url.split("?")[0])

@@ -1,5 +1,12 @@
 sub main()
     u="https://example.com/read/start"
+    if searchAction("/find",u)<>"https://example.com/find" then print "FAIL relative search"
+    if searchAction("",u+"?prior")<>u then print "FAIL self search"
+    if searchAction("//other.example.com/search",u)<>"" then print "FAIL cross-host search"
+    if searchAction("http://example.com/",u)<>"" then print "FAIL insecure search"
+    if searchURL(u,"q","a%20%26%3F%2B1")<>u+"?q=a%20%26%3F%2B1" then print "FAIL search URL"
+    if searchURL(u,"q","a&bad=1")<>"" then print "FAIL unescaped input"
+    if searchURL(u,"password","x")<>"" then print "FAIL private field"
     cases=[
       ["../news","https://example.com/news"],
       ["/abc","https://example.com/abc"],

@@ -2,22 +2,56 @@ sub init()
     m.top.functionName="fetch"
 end sub
 
+' One worker owns the HTTP agent. Cookie data never enters SceneGraph fields.
 sub fetch()
-    url=address(m.top.addressIn,"")
-    if url=""
-        m.top.pageOut={err:"Blocked or unsupported address."}
-        return
-    end if
+    inbox=CreateObject("roMessagePort")
+    m.top.observeField("request",inbox)
+    job=m.top.request
+    lastId=-1
+    host=""
+    req=invalid
+    m.reset=false
+    while true
+        if job<>invalid
+            if job.serial>lastId
+                lastId=job.serial
+                url=address(job.url,"")
+                if url=""
+                    m.top.pageOut={err:"Blocked or unsupported address."}
+                else
+                    if host<>webHost(url) or m.reset or not m.top.cookies
+                        if req<>invalid then req.clearCookies()
+                        host=webHost(url)
+                        req=CreateObject("roUrlTransfer")
+                        req.setCertificatesFile("common:/certs/ca-bundle.crt")
+                        req.enablePeerVerification(true)
+                        req.enableHostVerification(true)
+                        req.addHeader("Accept","text/html, text/plain")
+                        req.addHeader("Range","bytes=0-1099999")
+                        if m.top.cookies then req.enableCookies()
+                        m.reset=false
+                    end if
+                    downloadPage(req,url,job)
+                end if
+            end if
+        end if
+        ev=wait(0,inbox)
+        job=ev.getData()
+    end while
+end sub
+
+sub downloadPage(req as object,url as string,job as object)
     port=CreateObject("roMessagePort")
-    req=CreateObject("roUrlTransfer")
     req.setMessagePort(port)
-    req.setCertificatesFile("common:/certs/ca-bundle.crt")
-    req.enablePeerVerification(true)
-    req.enableHostVerification(true)
+    if job.queryField<>""
+        url=searchURL(url,job.queryField,req.escape(job.queryText))
+        if url=""
+            m.top.pageOut={err:"Invalid or too long search. Try fewer characters."}
+            return
+        end if
+    end if
     req.setUrl(url)
-    req.addHeader("Accept","text/html, text/plain")
-    req.addHeader("Range","bytes=0-1099999")
-    file="tmp:/reader-page.html"
+    file="tmp:/reader-page-"+job.serial.toStr()+".html"
     if not req.asyncGetToFile(file)
         m.top.pageOut={err:"Could not start the request."}
         return
@@ -32,6 +66,7 @@ sub fetch()
         if stat<>invalid then tooBig=(stat.size>1200000)
         if tooBig or clock.totalMilliseconds()>18000
             req.asyncCancel()
+            m.reset=true
             deleteFile(file)
             m.top.pageOut={err:"Page exceeded the 1.2 MB or 18 second limit."}
             return
@@ -62,7 +97,7 @@ sub fetch()
                 addLine(pg,left(body,9000),"","text")
                 if pg.rows.count()=0 then addLine(pg,"Empty document.","","text")
             else
-                pg=readHtml(body,url,m.top.allowJs)
+                pg=readHtml(body,url,job.allowJs)
                 if len(body)<=240000 then pg.sourceText=body
             end if
             m.top.pageOut=pg
