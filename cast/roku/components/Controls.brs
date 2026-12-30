@@ -1,3 +1,11 @@
+function tileChoice(index as integer,key as string) as integer
+    if key="right" then return (index+1) mod 16
+    if key="left" then return (index+15) mod 16
+    if key="up" then return (index+12) mod 16
+    if key="down" then return (index+4) mod 16
+    return index
+end function
+
 function privateIP(ip as string) as boolean
     if not CreateObject("roRegex","^[0-9]{1,3}([.][0-9]{1,3}){3}$","").isMatch(ip) then return false
     parts=ip.split(".")

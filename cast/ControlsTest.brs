@@ -9,5 +9,7 @@ sub main()
     if actionFor("left",true)<>"mleft" or actionFor("up",false)<>"up" then print "FAIL arrow"
     if actionFor("fastforward",false)<>"tab" or actionFor("play",true)<>"play" then print "FAIL controls"
     if actionFor("home",true)<>"" then print "FAIL unknown"
+    if tileChoice(0,"up")<>12 or tileChoice(15,"down")<>3 then print "FAIL vertical wrap"
+    if tileChoice(15,"right")<>0 or tileChoice(0,"left")<>15 then print "FAIL horizontal wrap"
     print "Controls complete"
 end sub

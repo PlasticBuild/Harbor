@@ -1,6 +1,8 @@
 mod control;
 mod media;
 mod setup;
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
 use std::{
     env, fs,
     net::{IpAddr, Ipv4Addr, UdpSocket},
@@ -11,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tiny_http::{Header, Method, Request, Response, Server};
-use windows_sys::Win32::UI::{HiDpi::*, Input::KeyboardAndMouse::*};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 
 fn secret() -> String {
     let mut b = [0u8; 16];
@@ -56,86 +58,129 @@ fn main() {
         std::process::exit(1)
     }
 }
-fn run() -> Result<(), String> {
-    unsafe {
-        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+fn verify(key: &str, challenge: &str, proof: &str) -> bool {
+    if proof.len() != 64 || !proof.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
     }
-    let mut demo = false;
+    let bytes: Vec<_> = (0..64)
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&proof[i..i + 2], 16).unwrap())
+        .collect();
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).unwrap();
+    mac.update(challenge.as_bytes());
+    mac.verify_slice(&bytes).is_ok()
+}
+fn run() -> Result<(), String> {
+    let mut test = false;
+    let mut signin = false;
+    let mut forget = false;
     let mut ip = None;
     for arg in env::args().skip(1) {
-        if arg == "--demo" {
-            demo = true
-        } else {
-            ip = Some(
-                arg.parse::<Ipv4Addr>()
-                    .map_err(|_| "Supply your private IPv4 address")?,
-            )
+        match arg.as_str() {
+            "--demo" => test = true,
+            "--sign-in" => signin = true,
+            "--forget" => forget = true,
+            _ => {
+                ip = Some(
+                    arg.parse::<Ipv4Addr>()
+                        .map_err(|_| "Use a private IPv4 address")?,
+                )
+            }
+        }
+    }
+    let tmp = if test {
+        Some(tempfile::tempdir().map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    let root = if let Some(d) = &tmp {
+        d.path().to_owned()
+    } else {
+        std::path::PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("Local storage unavailable")?)
+            .join("HarborCast")
+    };
+    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let profile = root.join("TVBrowser");
+    if signin {
+        return control::signin(&profile);
+    }
+    let path = root.join("paired-device");
+    if forget {
+        if path.exists() {
+            fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+        println!("Pairing revoked. Browser data retained.");
+        return Ok(());
+    }
+    let mut ip = ip;
+    if ip.is_none() && path.exists() {
+        for _ in 0..30 {
+            ip = default_ip();
+            if ip.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(2));
         }
     }
     let ip = ip
         .or_else(default_ip)
-        .ok_or("Specify your PC Wi-Fi IPv4 address")?;
-    if !(ip.is_private() || demo && ip.is_loopback()) {
+        .ok_or("Connect to a private LAN, then restart the host")?;
+    if !(ip.is_private() || test && ip.is_loopback()) {
         return Err("Private LAN addresses only".into());
     }
     let exe = setup::encoder()?;
     let quit = Arc::new(AtomicBool::new(false));
     let q = quit.clone();
     ctrlc::set_handler(move || q.store(true, Ordering::Relaxed)).map_err(|e| e.to_string())?;
-    let dir = tempfile::Builder::new()
-        .prefix("HarborCast-")
-        .tempdir()
-        .map_err(|e| e.to_string())?;
     let server = Server::http((ip, 8796)).map_err(|e| e.to_string())?;
-    let token = secret();
+    let mut key = if path.exists() {
+        Some(fs::read_to_string(&path).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
     let pin = format!(
         "{:08}",
         u64::from_str_radix(&secret()[..14], 16).unwrap() % 100_000_000
     );
-    println!("HARBOR CAST   /   {}\nPC address   {ip}\nPairing code   {pin}\n\nOnly pair on trusted private Wi-Fi. Local traffic is unencrypted.",if demo{"TEST PATTERN"}else{"WINDOWS"});
-    if !demo {
-        println!("After pairing, maximize your browser on the main screen and press F8.\nThe entire primary screen and PC sound will be shared.\nF9 or Ctrl+C ends sharing. Switching windows ends this session.");
+    println!("HARBOR CAST TV   /   {ip}\nTrusted private networks only. HTTP video and initial pairing are unencrypted.");
+    let mut pairing = key.is_none();
+    if pairing {
+        println!("Pairing code   {pin}\nValid for five minutes. Restart to get a new code.")
+    } else {
+        println!("Ready for your saved Roku.")
     }
+    println!("F9 exits the host. Only the dedicated Brave TV profile is shared.");
     let mut peer = None;
-    let mut approved = std::ptr::null_mut();
-    let mut capture = None;
+    let mut test_stops = 0;
+    let mut token = String::new();
+    let mut capture: Option<media::Capture> = None;
+    let mut directory = None;
     let mut last = Instant::now();
-    let mut last_key = Instant::now();
     let mut attempts = 0;
-    let mut old_f8 = control::down(VK_F8);
-    let mut pending = Instant::now();
-    let mut revision = 0u64;
+    let begin = Instant::now();
+    let mut challenge = None;
+    let mut failed = false;
     let sends = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    while !quit.load(Ordering::Relaxed) && !control::down(VK_F9) {
-        let f8 = control::down(VK_F8);
-        if peer.is_some() && capture.is_none() && (demo || f8 && !old_f8) {
-            approved = control::focused();
-            if demo || control::browser(approved) {
-                println!("Session started. F9 stops sharing.");
-                capture = Some(media::start(&exe, dir.path(), demo)?);
-                last = Instant::now();
-            } else {
-                println!("Focus a supported browser and press F8 again.")
-            }
+    while !quit.load(Ordering::Relaxed) && unsafe { GetAsyncKeyState(VK_F9 as i32) } >= 0 {
+        if pairing && begin.elapsed() > Duration::from_secs(300) {
+            return Err("Code expired. Restart Harbor Cast.".into());
         }
-        old_f8 = f8;
-        if let Some(ref mut c) = capture {
-            if c.child.try_wait().map_err(|e| e.to_string())?.is_some() {
-                return Err("Encoder exited early".into());
-            }
-            if !demo && control::focused() != approved {
-                println!("Window changed. Sharing ended.");
-                break;
-            }
-            if last.elapsed() > Duration::from_secs(20) {
-                println!("Roku disconnected.");
-                break;
-            }
-        } else if pending.elapsed() > Duration::from_secs(if peer.is_none() { 300 } else { 120 }) {
-            return Err("Pairing timed out. Restart the host.".into());
+        if key.is_some() && !path.exists() {
+            break;
+        }
+        if peer.is_some() && last.elapsed() > Duration::from_secs(18) {
+            capture.take();
+            directory.take();
+            peer = None;
+            token.clear();
+            println!("Roku disconnected. Waiting for reconnect.");
+        }
+        if capture.as_mut().is_some_and(|c| !c.alive()) {
+            failed = true;
+            capture.take();
         }
         let Some(r) = server
-            .recv_timeout(Duration::from_millis(40))
+            .recv_timeout(Duration::from_millis(60))
             .map_err(|e| e.to_string())?
         else {
             continue;
@@ -147,85 +192,142 @@ fn run() -> Result<(), String> {
             .headers()
             .iter()
             .any(|h| h.field.equiv("Host") && h.value.as_str() == format!("{ip}:8796"));
-        if !valid_host
-            || r.headers().iter().any(|h| h.field.equiv("Origin"))
-            || peer.is_some_and(|p| p != addr)
-        {
+        if !valid_host || r.headers().iter().any(|h| h.field.equiv("Origin")) {
             response(r, 403, "Denied");
             continue;
         }
         let raw = r.url().split('?').next().unwrap_or("").to_string();
-        if peer.is_none() {
-            if r.method() == &Method::Post && raw == format!("/pair/{pin}") {
-                peer = Some(addr);
-                pending = Instant::now();
-                println!(
-                    "Paired with {addr}. {}",
-                    if demo {
-                        "Demo only."
-                    } else {
-                        "Press F8 in your browser if this is your Roku."
-                    }
-                );
-                response(r, 200, &token);
-            } else {
-                if raw.starts_with("/pair/") {
-                    attempts += 1
-                }
+        let post = r.method() == &Method::Post;
+        if raw == "/challenge" && r.method() == &Method::Get && key.is_some() {
+            let nonce = secret();
+            challenge = Some((nonce.clone(), addr, Instant::now()));
+            response(r, 200, &nonce);
+            continue;
+        }
+        let mut newkey = None;
+        let mut accepted = false;
+        if pairing && post && raw.starts_with("/pair/") {
+            if raw != format!("/pair/{pin}") {
+                attempts += 1;
                 response(r, 403, "Wrong code");
                 if attempts >= 6 {
-                    return Err("Too many attempts. Restart for a fresh code.".into());
+                    return Err("Too many attempts. Restart Harbor Cast.".into());
+                }
+                continue;
+            }
+            let value = secret();
+            fs::write(&path, &value).map_err(|e| e.to_string())?;
+            key = Some(value.clone());
+            newkey = Some(value);
+            pairing = false;
+            accepted = true
+        } else if post && raw.starts_with("/resume/") {
+            if let (Some(k), Some((nonce, ip, time))) = (&key, challenge.take()) {
+                accepted = ip == addr
+                    && time.elapsed() < Duration::from_secs(10)
+                    && verify(k, &nonce, &raw[8..]);
+            }
+        }
+        if accepted {
+            if !test {
+                unsafe {
+                    let w = windows_sys::Win32::System::Console::GetConsoleWindow();
+                    if !w.is_null() {
+                        windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(w, 6);
+                    }
                 }
             }
+            token = secret();
+            peer = Some(addr);
+            last = Instant::now();
+            failed = false;
+            let reply = if let Some(k) = newkey {
+                format!("{token}:{k}")
+            } else {
+                token.clone()
+            };
+            response(r, 200, &reply);
+            if capture.is_none() {
+                let dir = tempfile::Builder::new()
+                    .prefix("HarborCast-")
+                    .tempdir()
+                    .map_err(|e| e.to_string())?;
+                match control::Browser::new(&profile)
+                    .and_then(|b| media::start(&exe, dir.path(), b, test))
+                {
+                    Ok(c) => {
+                        capture = Some(c);
+                        directory = Some(dir);
+                        println!("Brave ready for {addr}")
+                    }
+                    Err(e) => {
+                        eprintln!("Brave: {e}");
+                        failed = true
+                    }
+                }
+                last = Instant::now();
+            } else if let Some(c) = &capture {
+                let _ = c.commands.try_send("home".into());
+            }
+            continue;
+        }
+        if peer != Some(addr) {
+            response(r, 403, "Denied");
             continue;
         }
         let Some(path) = raw.strip_prefix(&format!("/{token}/")) else {
             response(r, 403, "Denied");
             continue;
         };
-        if r.method() == &Method::Post && path == "stop" {
+        if post && path == "stop" {
             response(r, 200, "Stopped");
-            break;
+            capture.take();
+            directory.take();
+            peer = None;
+            token.clear();
+            if test {
+                test_stops += 1;
+                if test_stops == 2 {
+                    break;
+                }
+            }
+            continue;
         }
+        if failed {
+            response(r, 200, "error");
+            continue;
+        }
+        let Some(cap) = capture.as_ref() else {
+            response(r, 503, "Unavailable");
+            continue;
+        };
+        let dir = directory.as_ref().unwrap();
         if path == "state" && r.method() == &Method::Get {
             last = Instant::now();
-            let status = if capture.is_none() {
-                "wait"
-            } else if fs::read_to_string(dir.path().join("live.m3u8"))
+            let state = if fs::read_to_string(dir.path().join("live.m3u8"))
                 .unwrap_or_default()
                 .matches("#EXTINF")
                 .count()
                 >= 5
             {
                 "live"
-            } else if dir.path().join("preview.jpg").exists() {
+            } else if !cap.frames.lock().unwrap().is_empty() {
                 "preview"
             } else {
                 "starting"
             };
-            response(r, 200, status);
+            response(r, 200, state);
             continue;
         }
-        if capture.is_none() {
-            response(r, 425, "Not started");
-            continue;
-        }
-        if let Some(k) = path.strip_prefix("key/") {
-            let ok = r.method() == &Method::Post
-                && last_key.elapsed() >= Duration::from_millis(45)
-                && !demo
-                && control::send(approved, k);
-            if ok {
-                last_key = Instant::now();
-                last = Instant::now();
-                revision += 1
+        if post {
+            if let Some(k) = path.strip_prefix("key/") {
+                if control::allowed(k) && cap.commands.try_send(k.to_string()).is_ok() {
+                    response(r, 200, "OK")
+                } else {
+                    response(r, 400, "Rejected")
+                }
+                continue;
             }
-            response(
-                r,
-                if ok { 200 } else { 403 },
-                if ok { "OK" } else { "Ignored" },
-            );
-            continue;
         }
         if let Some((mime, file)) = asset(path) {
             if !matches!(r.method(), Method::Get | Method::Head) {
@@ -236,7 +338,12 @@ fn run() -> Result<(), String> {
                 response(r, 503, "Busy");
                 continue;
             }
-            if let Ok(bytes) = fs::read(dir.path().join(file)) {
+            let bytes = if file == "preview.jpg" {
+                Ok(cap.frames.lock().unwrap().clone())
+            } else {
+                fs::read(dir.path().join(file))
+            };
+            if let Ok(bytes) = bytes {
                 last = Instant::now();
                 let reply = Response::from_data(bytes)
                     .with_header(Header::from_bytes("Content-Type", mime).unwrap())
@@ -252,10 +359,11 @@ fn run() -> Result<(), String> {
         }
         response(r, 404, "Missing");
     }
+
     drop(capture);
-    println!("Harbor Cast closed. {revision} remote actions.");
     Ok(())
 }
+
 #[test]
 fn media_only() {
     for bad in [

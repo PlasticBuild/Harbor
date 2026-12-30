@@ -1,121 +1,361 @@
-use windows_sys::Win32::{
-    Foundation::*,
-    System::Threading::*,
-    UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+//! Only operate the page created in the dedicated Cast browser.
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde_json::{json, Value};
+use std::{
+    env,
+    io::{BufRead, BufReader},
+    net::TcpStream,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{mpsc, Arc, Mutex},
+    thread,
+    time::{Duration, Instant},
 };
+use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
 
-pub fn down(key: u16) -> bool {
-    unsafe { GetAsyncKeyState(key as i32) < 0 }
-}
-pub fn focused() -> HWND {
-    unsafe { GetForegroundWindow() }
-}
-pub fn browser(h: HWND) -> bool {
-    unsafe {
-        let mut pid = 0;
-        GetWindowThreadProcessId(h, &mut pid);
-        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if p.is_null() {
-            return false;
+pub const SITES: [&str; 16] = [
+    "https://www.hulu.com/",
+    "https://www.netflix.com/",
+    "https://www.disneyplus.com/",
+    "https://www.primevideo.com/",
+    "https://www.hbomax.com/",
+    "https://www.youtube.com/",
+    "https://www.peacocktv.com/",
+    "https://www.paramountplus.com/",
+    "https://tv.apple.com/",
+    "https://www.espn.com/watch/",
+    "https://www.crunchyroll.com/",
+    "https://www.twitch.tv/",
+    "https://tubitv.com/",
+    "https://pluto.tv/",
+    "https://watch.plex.tv/",
+    "https://therokuchannel.roku.com/",
+];
+fn brave() -> Result<PathBuf, String> {
+    for key in ["ProgramFiles", "LOCALAPPDATA", "ProgramFiles(x86)"] {
+        if let Some(root) = env::var_os(key) {
+            for product in ["Brave-Origin", "Brave-Browser"] {
+                let path = PathBuf::from(&root)
+                    .join("BraveSoftware")
+                    .join(product)
+                    .join("Application/brave.exe");
+                if path.is_file() {
+                    return Ok(path);
+                }
+            }
         }
-        let mut path = [0u16; 1024];
-        let mut n = path.len() as u32;
-        let ok = QueryFullProcessImageNameW(p, 0, path.as_mut_ptr(), &mut n);
-        CloseHandle(p);
-        if ok == 0 {
-            return false;
-        }
-        let file = String::from_utf16_lossy(&path[..n as usize]).to_lowercase();
-        matches!(
-            std::path::Path::new(&file)
-                .file_name()
-                .and_then(|v| v.to_str()),
-            Some(
-                "chrome.exe"
-                    | "brave.exe"
-                    | "msedge.exe"
-                    | "firefox.exe"
-                    | "vivaldi.exe"
-                    | "opera.exe"
-            )
+    }
+    Err("Install Brave Browser or Brave Origin first.".into())
+}
+fn launch(profile: &Path) -> Result<Command, String> {
+    let mut c = Command::new(brave()?);
+    c.arg(format!("--user-data-dir={}", profile.display()))
+        .args([
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-mode",
+        ]);
+    Ok(c)
+}
+pub fn signin(profile: &Path) -> Result<(), String> {
+    launch(profile)?
+        .arg("--new-window")
+        .arg(
+            env::current_exe()
+                .map_err(|e| e.to_string())?
+                .with_file_name("Accounts.html"),
         )
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+pub fn allowed(k: &str) -> bool {
+    if matches!(
+        k,
+        "ok" | "home" | "up" | "down" | "left" | "right" | "tab" | "escape" | "play"
+    ) {
+        return true;
+    }
+    if let Some(n) = k.strip_prefix("site/") {
+        return n.parse::<usize>().is_ok_and(|i| i < SITES.len());
+    }
+    if let Some(p) = k
+        .strip_prefix("pointer/")
+        .or_else(|| k.strip_prefix("click/"))
+    {
+        if let Some((x, y)) = p.split_once('/') {
+            return x.parse::<u16>().is_ok_and(|i| i < 1280)
+                && y.parse::<u16>().is_ok_and(|i| i < 720);
+        }
+    }
+    false
+}
+#[test]
+fn buttons_only() {
+    for k in ["site/0", "site/15", "click/1279/719", "tab", "play"] {
+        assert!(allowed(k))
+    }
+    for k in [
+        "stop",
+        "click/5/720",
+        "pointer/-1/0",
+        "site/16",
+        "site/https://example.com",
+        "text",
+        "ctrl",
+    ] {
+        assert!(!allowed(k))
     }
 }
-pub fn key(name: &str) -> Option<u16> {
-    Some(match name {
-        "up" => VK_UP,
-        "down" => VK_DOWN,
-        "left" => VK_LEFT,
-        "right" => VK_RIGHT,
-        "ok" => VK_RETURN,
-        "play" => VK_SPACE,
-        "tab" => VK_TAB,
-        "escape" => VK_ESCAPE,
-        _ => return None,
-    })
+type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
+pub struct Browser {
+    child: Child,
+    ws: Option<Socket>,
+    session: String,
+    id: u64,
+    point: (i32, i32),
 }
-pub fn send(h: HWND, name: &str) -> bool {
-    unsafe {
-        if h != focused()
-            || !browser(h)
-            || [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VK_SHIFT]
-                .into_iter()
-                .any(down)
+impl Drop for Browser {
+    fn drop(&mut self) {
+        if let Some(socket) = self.ws.as_mut() {
+            let _ = socket.send(Message::Text(
+                json!({"id":self.id+1,"method":"Browser.close"})
+                    .to_string()
+                    .into(),
+            ));
+        }
+        for _ in 0..30 {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+impl Browser {
+    pub fn new(profile: &Path) -> Result<Self, String> {
+        let mut cmd = launch(profile)?;
+        cmd.args([
+            "--headless",
+            "--window-size=1280,720",
+            "--remote-debugging-address=127.0.0.1",
+            "--remote-debugging-port=0",
+            "--autoplay-policy=no-user-gesture-required",
+            "about:blank",
+        ])
+        .stderr(Stdio::piped())
+        .stdout(Stdio::null())
+        .stdin(Stdio::null());
+        let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+        let log = child.stderr.take().unwrap();
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(log).lines().map_while(Result::ok) {
+                if let Some(s) = line
+                    .trim()
+                    .strip_prefix("DevTools listening on ws://127.0.0.1:")
+                {
+                    let _ = tx.send(format!("ws://127.0.0.1:{s}"));
+                }
+            }
+        });
+        let mut b = Self {
+            child,
+            ws: None,
+            session: String::new(),
+            id: 0,
+            point: (640, 360),
+        };
+        let url = rx
+            .recv_timeout(Duration::from_secs(12))
+            .map_err(|_| "Close the Cast sign-in browser and try again.")?;
+        let (mut sock, _) = tungstenite::connect(url.as_str()).map_err(|e| e.to_string())?;
+        if let MaybeTlsStream::Plain(s) = sock.get_mut() {
+            let _ = s.set_read_timeout(Some(Duration::from_secs(6)));
+            let _ = s.set_write_timeout(Some(Duration::from_secs(3)));
+            s.set_nodelay(true).ok();
+        }
+        b.ws = Some(sock);
+        let target = b.call(
+            "Target.createTarget",
+            json!({"url":"about:blank","width":1280,"height":720,"newWindow":true}),
+        )?;
+        let result = b.call(
+            "Target.attachToTarget",
+            json!({"targetId":target["targetId"],"flatten":true}),
+        )?;
+        b.session = result["sessionId"]
+            .as_str()
+            .ok_or("Unable to create TV tab")?
+            .to_owned();
+        b.call(
+            "Emulation.setDeviceMetricsOverride",
+            json!({"width":1280,"height":720,"deviceScaleFactor":1,"mobile":false}),
+        )?;
+        b.call("Page.bringToFront", json!({}))?;
+        Ok(b)
+    }
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.id += 1;
+        let mut request = json!({"id":self.id,"method":method,"params":params});
+        if !self.session.is_empty() {
+            request["sessionId"] = json!(&self.session);
+        }
+        let socket = self.ws.as_mut().unwrap();
+        socket
+            .send(Message::Text(request.to_string().into()))
+            .map_err(|e| e.to_string())?;
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(7) {
+            let msg = socket.read().map_err(|e| e.to_string())?;
+            if let Message::Text(text) = msg {
+                let mut v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+                if v["id"] == self.id {
+                    if v.get("error").is_some() {
+                        return Err(format!("Browser refused {method}"));
+                    }
+                    return Ok(v["result"].take());
+                }
+            }
+        }
+        Err("Browser response timed out".into())
+    }
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+    fn navigate(&mut self, url: &str) -> Result<(), String> {
+        self.call("Page.navigate", json!({"url":url}))?;
+        Ok(())
+    }
+    fn frame(&mut self) -> Result<Vec<u8>, String> {
+        let v = self.call(
+            "Page.captureScreenshot",
+            json!({"format":"jpeg","quality":76,"optimizeForSpeed":true}),
+        )?;
+        STANDARD
+            .decode(v["data"].as_str().ok_or("Missing frame")?)
+            .map_err(|e| e.to_string())
+    }
+    fn input(&mut self, k: &str) -> Result<(), String> {
+        if k == "home" {
+            return self.navigate("about:blank");
+        }
+        if let Some(site) = k.strip_prefix("site/") {
+            let i = site.parse::<usize>().map_err(|_| "Bad site")?;
+            return self.navigate(SITES.get(i).ok_or("Unknown site")?);
+        }
+        if let Some(coords) = k
+            .strip_prefix("pointer/")
+            .or_else(|| k.strip_prefix("click/"))
         {
-            return false;
+            let (x, y) = coords.split_once('/').ok_or("Point required")?;
+            self.point = (
+                x.parse::<i32>().map_err(|_| "Bad X")?.clamp(0, 1279),
+                y.parse::<i32>().map_err(|_| "Bad Y")?.clamp(0, 719),
+            );
+            let (x, y) = self.point;
+            self.call(
+                "Input.dispatchMouseEvent",
+                json!({"type":"mouseMoved","x":x,"y":y}),
+            )?;
+            if k.starts_with("click/") {
+                for t in ["mousePressed", "mouseReleased"] {
+                    self.call(
+                        "Input.dispatchMouseEvent",
+                        json!({"type":t,"x":x,"y":y,"button":"left","clickCount":1}),
+                    )?;
+                }
+            }
+            return Ok(());
         }
-        let mut events = [INPUT::default(); 2];
-        if let Some(code) = key(name) {
-            for (i, item) in events.iter_mut().enumerate() {
-                item.r#type = INPUT_KEYBOARD;
-                item.Anonymous.ki = KEYBDINPUT {
-                    wVk: code,
-                    dwFlags: if i == 0 { 0 } else { KEYEVENTF_KEYUP },
-                    ..Default::default()
-                };
+        let (key, code, vk) = match k {
+            "up" => ("ArrowUp", "ArrowUp", 38),
+            "down" => ("ArrowDown", "ArrowDown", 40),
+            "left" => ("ArrowLeft", "ArrowLeft", 37),
+            "right" => ("ArrowRight", "ArrowRight", 39),
+            "play" => (" ", "Space", 32),
+            "ok" => ("Enter", "Enter", 13),
+            "escape" => ("Escape", "Escape", 27),
+            "tab" => ("Tab", "Tab", 9),
+            _ => return Err("Unknown button".into()),
+        };
+        for t in ["keyDown", "keyUp"] {
+            let mut data = json!({"type":t,"key":key,"code":code,"windowsVirtualKeyCode":vk});
+            if t == "keyDown" && k == "play" {
+                data["text"] = json!(" ")
             }
-        } else {
-            let mut p = POINT::default();
-            if GetCursorPos(&mut p) == 0 {
-                return false;
+            if t == "keyDown" && k == "ok" {
+                data["text"] = json!("\r")
             }
-            let (dx, dy) = match name {
-                "mup" => (0, -1),
-                "mdown" => (0, 1),
-                "mleft" => (-1, 0),
-                "mright" => (1, 0),
-                "click" => (0, 0),
-                _ => return false,
-            };
-            if name != "click" {
-                let step = (GetSystemMetrics(SM_CXSCREEN) / 55).max(12);
-                return SetCursorPos(
-                    (p.x + dx * step).clamp(0, GetSystemMetrics(SM_CXSCREEN) - 1),
-                    (p.y + dy * step).clamp(0, GetSystemMetrics(SM_CYSCREEN) - 1),
-                ) != 0;
+            self.call("Input.dispatchKeyEvent", data)?;
+        }
+        Ok(())
+    }
+    pub fn drive(mut self, rx: mpsc::Receiver<String>, frames: Arc<Mutex<Vec<u8>>>, test: bool) {
+        let mut bad = 0;
+        loop {
+            let start = Instant::now();
+            for _ in 0..12 {
+                match rx.try_recv() {
+                    Ok(k) => {
+                        if k == "stop" {
+                            return;
+                        }
+                        if !test || (!k.starts_with("site/") && k != "home") {
+                            let _ = self.input(&k);
+                        }
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(_) => return,
+                }
             }
-            if GetAncestor(WindowFromPoint(p), GA_ROOT) != h {
-                return false;
+            match self.frame() {
+                Ok(jpeg) => {
+                    bad = 0;
+                    *frames.lock().unwrap() = jpeg
+                }
+                Err(_) => {
+                    bad += 1;
+                    if bad >= 5 {
+                        return;
+                    }
+                }
             }
-            for (i, item) in events.iter_mut().enumerate() {
-                item.r#type = INPUT_MOUSE;
-                item.Anonymous.mi = MOUSEINPUT {
-                    dwFlags: if i == 0 {
-                        MOUSEEVENTF_LEFTDOWN
-                    } else {
-                        MOUSEEVENTF_LEFTUP
-                    },
-                    ..Default::default()
-                };
+            thread::sleep(Duration::from_millis(48).saturating_sub(start.elapsed()));
+        }
+    }
+    pub fn check(&mut self) -> Result<(), String> {
+        self.navigate("data:text/html,<body style='background:%230d2830;color:white;font:36px system-ui'><button style='width:500px;height:160px;font-size:30px' onclick='document.title=%22Clicked%22'>Harbor Cast test</button><h1>Brave background display</h1><script>document.onkeydown=e=>document.title=e.key</script>")?;
+        thread::sleep(Duration::from_millis(500));
+        for (cmd, want) in [("click/80/80", "Clicked"), ("right", "ArrowRight")] {
+            self.input(cmd)?;
+            let v = self.call("Page.getFrameTree", json!({}))?;
+            if !v["frameTree"]["frame"]["url"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("data:")
+            {
+                return Err("Unexpected test page".into());
+            }
+            let title = self.call(
+                "Runtime.evaluate",
+                json!({"expression":"document.title","returnByValue":true}),
+            )?;
+            if title["result"]["value"] != want {
+                return Err(format!("Test input failed for {cmd}"));
             }
         }
-        focused() == h && SendInput(2, events.as_ptr(), std::mem::size_of::<INPUT>() as i32) == 2
+        if self.frame()?.len() < 1024 {
+            return Err("Empty rendering".into());
+        }
+        self.call("Runtime.evaluate",json!({"expression":"(()=>{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();g.gain.value=0.008;o.connect(g).connect(a.destination);o.start();o.stop(15);window.checkTone=a;})()"}))?;
+        println!("Local Brave keyboard, click and rendering checks passed.");
+        Ok(())
     }
 }
 #[test]
-fn only_navigation() {
-    assert_eq!(key("ok"), Some(VK_RETURN));
-    for k in ["cmd", "alt", "ctrl", "win", "enter", "a", "F4", ""] {
-        assert!(key(k).is_none())
-    }
+fn fixed_sites() {
+    assert!(SITES.iter().all(|s| s.starts_with("https://")));
 }

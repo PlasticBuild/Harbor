@@ -1,6 +1,6 @@
 # Harbor 0.5.0
 
-[Harbor Cast • Stream a Windows browser to Roku and control it with your remote](cast/README.md)
+[Harbor Cast TV • Launch a background Brave browser with your Roku remote](cast/README.md)
 
 [RSG 2.0 preview for Roku OS 16+](harbor-rsg/README.md)
 

@@ -14,6 +14,64 @@ sub init()
     m.count=0
     m.pointer=false
     m.top.setFocus(true)
+    m.launcher=m.top.findNode("launcher")
+    m.dot=m.top.findNode("pointerMark")
+    m.x=640
+    m.y=360
+    m.forcePair=false
+    m.choice=0
+    buildTiles()
+    if remembered() then connect("")
+end sub
+
+function remembered() as boolean
+    return privateIP(m.ip) and m.saved.exists("device") and m.saved.read("ip")=m.ip
+end function
+
+sub buildTiles()
+    names=["Hulu","Netflix","Disney+","Prime Video","HBO Max","YouTube","Peacock","Paramount+","Apple TV","ESPN","Crunchyroll","Twitch","Tubi","Pluto TV","Plex","Roku Channel"]
+    accents=["0x46e794ff","0xff606aff","0x65bfffff","0x50dfffff","0xc5aaffff","0xff6d6dff","0xffd379ff","0x77a5ffff","0xe1e9ffff","0xff7a76ff","0xffa05cff","0xbd94ffff","0xffdf5bff","0xf1b2ffff","0xffbd4fff","0xc995ffff"]
+    root=m.top.findNode("tiles")
+    m.cards=[]
+    for i=0 to 15
+        card=root.createChild("Rectangle")
+        card.translation=[(i mod 4)*285,int(i/4)*103]
+        card.width=270
+        card.height=88
+        strip=card.createChild("Rectangle")
+        strip.width=6
+        strip.height=88
+        strip.color=accents[i]
+        label=card.createChild("Label")
+        label.translation=[20,0]
+        label.width=247
+        label.height=88
+        label.vertAlign="center"
+        label.font="font:MediumBoldSystemFont"
+        label.text=names[i]
+        m.cards.push({tile:card,caption:label})
+    end for
+    drawTiles()
+end sub
+
+sub drawTiles()
+    for i=0 to 15
+        m.cards[i].tile.color="0x193142ff"
+        m.cards[i].caption.color="0xe6f2faff"
+        if i=m.choice
+            m.cards[i].tile.color="0x78efcfff"
+            m.cards[i].caption.color="0x09202bff"
+        end if
+    end for
+end sub
+
+sub launcher()
+    m.mode="tiles"
+    stopDisplay()
+    m.welcome.visible=false
+    m.launcher.visible=true
+    m.top.findNode("pc").text="BRAVE   /   "+m.ip
+    drawTiles()
 end sub
 
 sub ask(pin as boolean)
@@ -48,13 +106,22 @@ sub answer()
             return
         end if
         m.ip=text
-        ask(true)
+        if m.saved.exists("device") and not m.forcePair
+            connect("")
+        else
+            ask(true)
+        end if
         return
     end if
     if not CreateObject("roRegex","^[0-9]{8}$","").isMatch(text)
         m.status.text="Enter the eight digits shown on your PC. OK to retry."
         return
     end if
+    connect(text)
+end sub
+
+sub connect(text as string)
+    m.forcePair=false
     m.mode="pairing"
     m.status.text="Contacting "+m.ip+" ..."
     m.worker=CreateObject("roSGNode","CastLink")
@@ -71,7 +138,7 @@ sub reply()
         resetHome(data.msg)
         return
     else if data.state="closed"
-        resetHome("Disconnected. OK to pair again.")
+        resetHome("Disconnected. OK to reconnect. Replay to pair again.")
         return
     end if
     if m.mode="closing" then return
@@ -82,17 +149,16 @@ sub reply()
     end if
     m.base=data.base
     m.ready=(data.state="live")
-    if data.state="wait"
-        m.status.text="Paired. Press F8 in the browser on your PC to share."
-    else if data.state="starting"
-        m.status.text="Preparing the first frame ..."
+    if data.state="starting"
+        m.status.text="Opening Brave in the background ..."
     else if m.mode="paired"
-        m.welcome.visible=false
-        showPreview()
+        launcher()
     end if
 end sub
 
 sub stopDisplay()
+    m.launcher.visible=false
+    m.dot.visible=false
     m.refresh.control="stop"
     m.watchdog.control="stop"
     m.fade.control="stop"
@@ -121,7 +187,9 @@ end sub
 sub showGuide()
     modeName="Keys"
     if m.pointer then modeName="Mouse"
-    m.guide.text=modeName+"    *  Switch view    Replay  Mouse / keys    FF  Tab    REW  Esc    Play  Space    Back  End"
+    m.dot.visible=m.pointer
+    m.dot.translation=[m.x-9,m.y-9]
+    m.guide.text=modeName+"    *  Switch view    Replay  Mouse / keys    FF  Tab    REW  Esc    Play  Space    Back  Apps"
     m.bar.visible=true
     m.fade.control="stop"
     m.fade.control="start"
@@ -192,19 +260,51 @@ end sub
 function onKeyEvent(key as string,press as boolean) as boolean
     if not press then return false
     if m.mode="home"
-        if key="OK" or key="ok"
+        if key="replay"
             ask(false)
+            m.forcePair=true
+            return true
+        end if
+        if key="options"
+            m.forcePair=false
+            ask(false)
+            return true
+        end if
+        if key="OK" or key="ok"
+            if remembered()
+                connect("")
+            else
+                ask(false)
+            end if
             return true
         end if
         return false
     end if
     if m.mode="closing" then return true
+    if key="back" and (m.mode="watch" or m.mode="preview")
+        m.worker.action="key/home"
+        launcher()
+        return true
+    end if
     if key="back"
         m.mode="closing"
         stopDisplay()
         m.welcome.visible=true
         m.status.text="Ending session ..."
         m.worker.action="stop"
+        return true
+    end if
+    if m.mode="tiles"
+        if key="OK" or key="ok"
+            m.worker.action="key/site/"+m.choice.toStr()
+            m.x=640
+            m.y=360
+            m.pointer=false
+            showPreview()
+        else
+            m.choice=tileChoice(m.choice,key)
+            drawTiles()
+        end if
         return true
     end if
     if m.mode<>"watch" and m.mode<>"preview" then return true
@@ -219,6 +319,19 @@ function onKeyEvent(key as string,press as boolean) as boolean
         showGuide()
     else
         cmd=actionFor(key,m.pointer)
+        if m.pointer and (left(cmd,1)="m" or cmd="click")
+            if key="up" then m.y=m.y-18
+            if key="down" then m.y=m.y+18
+            if key="left" then m.x=m.x-18
+            if key="right" then m.x=m.x+18
+            if m.x<0 then m.x=0
+            if m.y<0 then m.y=0
+            if m.x>1279 then m.x=1279
+            if m.y>719 then m.y=719
+            m.dot.translation=[m.x-9,m.y-9]
+            if cmd<>"click" then cmd="pointer"
+            cmd=cmd+"/"+m.x.toStr()+"/"+m.y.toStr()
+        end if
         if cmd<>"" then m.worker.action="key/"+cmd
     end if
     return true

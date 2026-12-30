@@ -1,112 +1,220 @@
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use crate::control::Browser;
 use std::{
+    collections::VecDeque,
     io::Write,
-    os::windows::io::AsRawHandle,
+    os::windows::{
+        io::{AsRawHandle, FromRawHandle},
+        process::CommandExt,
+    },
     path::Path,
     process::{Child, Command, Stdio},
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
-use windows_sys::Win32::{Foundation::*, System::JobObjects::*, UI::WindowsAndMessaging::*};
+use windows_sys::Win32::{
+    Foundation::*,
+    Storage::FileSystem::*,
+    System::{JobObjects::*, Pipes::*},
+};
 
 pub struct Capture {
     pub child: Child,
     job: HANDLE,
-    _audio: Option<cpal::Stream>,
+    pub commands: mpsc::SyncSender<String>,
+    stop: Arc<AtomicBool>,
+    browser: Option<thread::JoinHandle<()>>,
+    pub frames: Arc<Mutex<Vec<u8>>>,
 }
 impl Drop for Capture {
     fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        let _ = self.commands.try_send("stop".into());
         let _ = self.child.kill();
         let _ = self.child.wait();
         unsafe {
             CloseHandle(self.job);
         }
+        if let Some(t) = self.browser.take() {
+            let _ = t.join();
+        }
     }
 }
-fn audio() -> Option<(cpal::Stream, u32, u16, mpsc::Receiver<Vec<f32>>)> {
-    let device = cpal::default_host().default_output_device()?;
-    let cfg = device.default_output_config().ok()?;
-    if cfg.sample_format() != cpal::SampleFormat::F32 || cfg.channels() > 8 {
-        return None;
+impl Capture {
+    pub fn alive(&mut self) -> bool {
+        self.child.try_wait().ok() == Some(None) && !self.browser.as_ref().unwrap().is_finished()
     }
-    let (send, rx) = mpsc::sync_channel(14);
-    let stream = device
-        .build_input_stream(
-            &cfg.config(),
-            move |samples: &[f32], _| {
-                let _ = send.try_send(samples.to_vec());
-            },
-            |_| eprintln!("Windows audio interrupted"),
-            None,
-        )
-        .ok()?;
-    stream.play().ok()?;
-    Some((stream, cfg.sample_rate().0, cfg.channels(), rx))
 }
-pub fn start(exe: &Path, dir: &Path, demo: bool) -> Result<Capture, String> {
+fn audio(
+    pid: u32,
+    stop: Arc<AtomicBool>,
+    tx: mpsc::SyncSender<Vec<u8>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use wasapi::*;
+    windows_core::init_mta()?;
+    let fmt = WaveFormat::new(32, 32, SampleType::Float, 48000, 2, None);
+    let mut device = AudioClient::new_application_loopback_client(pid, true).join()?;
+    device.initialize_client(
+        &fmt,
+        Direction::Capture,
+        StreamMode::EventsShared {
+            autoconvert: true,
+            buffer_duration_hns: 0,
+        },
+        None,
+    )?;
+    let event = device.set_get_eventhandle()?;
+    let input = device.get_audiocaptureclient()?;
+    device.start_stream()?;
+    let mut q = VecDeque::new();
+    while !stop.load(Ordering::Relaxed) {
+        let _ = event.wait_for_event(100);
+        while input.get_next_packet_size()?.unwrap_or(0) > 0 {
+            input.read_from_device_to_deque(&mut q)?;
+            let _ = tx.try_send(q.drain(..).collect());
+        }
+    }
+    device.stop_stream()?;
+    Ok(())
+}
+fn audio_pipe(name: &str) -> Result<std::fs::File, String> {
+    let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let h = CreateNamedPipeW(
+            name.as_ptr(),
+            PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            65536,
+            65536,
+            0,
+            std::ptr::null(),
+        );
+        if h == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        Ok(std::fs::File::from_raw_handle(h))
+    }
+}
+fn pump(mut pipe: std::fs::File, rx: mpsc::Receiver<Vec<u8>>, stop: Arc<AtomicBool>) {
+    unsafe {
+        if ConnectNamedPipe(pipe.as_raw_handle(), std::ptr::null_mut()) == 0
+            && GetLastError() != ERROR_PIPE_CONNECTED
+        {
+            return;
+        }
+    }
+    let mut tick = Instant::now();
+    let mut q = VecDeque::new();
+    while !stop.load(Ordering::Relaxed) {
+        tick += Duration::from_millis(20);
+        for bytes in rx.try_iter() {
+            q.extend(bytes)
+        }
+        while q.len() > 38400 {
+            q.drain(..7680);
+        }
+        let mut data = [0u8; 7680];
+        let n = q.len().min(data.len());
+        for (out, b) in data.iter_mut().zip(q.drain(..n)) {
+            *out = b;
+        }
+        if pipe.write_all(&data).is_err() {
+            break;
+        }
+        thread::sleep(tick.saturating_duration_since(Instant::now()));
+    }
+}
+pub fn start(exe: &Path, dir: &Path, mut browser: Browser, test: bool) -> Result<Capture, String> {
+    if test {
+        browser.check()?;
+    }
+    let pid = browser.pid();
+    let name = format!(r"\\.\pipe\HarborAudio-{}", crate::secret());
+    let pipe = audio_pipe(&name)?;
     let mut cmd = Command::new(exe);
     cmd.current_dir(dir)
-        .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y"]);
-    if demo {
-        cmd.args([
-            "-re",
+        .creation_flags(0x08000000)
+        .stdin(Stdio::piped())
+        .args([
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
             "-f",
-            "lavfi",
-            "-i",
-            "testsrc2=size=1280x720:rate=30",
-            "-re",
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=440:sample_rate=48000",
-        ]);
-    } else {
-        let size = unsafe {
-            format!(
-                "{}x{}",
-                GetSystemMetrics(SM_CXSCREEN),
-                GetSystemMetrics(SM_CYSCREEN)
-            )
-        };
-        cmd.args([
-            "-thread_queue_size",
-            "8",
-            "-f",
-            "gdigrab",
-            "-framerate",
-            "30",
-            "-offset_x",
-            "0",
-            "-offset_y",
-            "0",
-            "-video_size",
-            &size,
-            "-i",
-            "desktop",
-        ]);
-    }
-    let sound = if demo { None } else { audio() };
-    if let Some((_, rate, ch, _)) = &sound {
-        cmd.args([
-            "-thread_queue_size",
+            "mjpeg",
+            "-probesize",
             "32",
+            "-analyzeduration",
+            "1",
+            "-framerate",
+            "20",
+            "-i",
+            "pipe:0",
             "-f",
             "f32le",
             "-ar",
-            &rate.to_string(),
+            "48000",
             "-ac",
-            &ch.to_string(),
+            "2",
+            "-probesize",
+            "32",
+            "-analyzeduration",
+            "1",
             "-i",
-            "pipe:0",
-        ])
-        .stdin(Stdio::piped());
-    } else if !demo {
-        eprintln!("Loopback unavailable. Streaming video only.");
-        cmd.args(["-re", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]);
-    }
-    cmd.args(["-map","0:v","-map","1:a","-vf","scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1","-c:v","libx264","-preset","ultrafast","-tune","zerolatency","-profile:v","main","-pix_fmt","yuv420p","-r","30","-g","30","-sc_threshold","0","-b:v","3400k","-maxrate","4800k","-bufsize","6800k","-c:a","aac","-ac","2","-ar","48000","-b:a","128k","-f","hls","-hls_time","1","-hls_list_size","9","-hls_delete_threshold","4","-hls_flags","delete_segments+independent_segments+temp_file","-hls_segment_filename","part%d.ts","live.m3u8",
- "-map","0:v","-an","-vf","fps=4,scale=960:540:force_original_aspect_ratio=decrease,pad=960:540:(ow-iw)/2:(oh-ih)/2","-c:v","mjpeg","-q:v","5","-threads","1","-f","image2","-update","1","-atomic_writing","1","preview.jpg"]);
+            &name,
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-tune",
+            "zerolatency",
+            "-profile:v",
+            "main",
+            "-pix_fmt",
+            "yuv420p",
+            "-r",
+            "20",
+            "-g",
+            "20",
+            "-sc_threshold",
+            "0",
+            "-b:v",
+            "3400k",
+            "-maxrate",
+            "4800k",
+            "-bufsize",
+            "6800k",
+            "-c:a",
+            "aac",
+            "-ac",
+            "2",
+            "-ar",
+            "48000",
+            "-b:a",
+            "128k",
+            "-f",
+            "hls",
+            "-hls_time",
+            "1",
+            "-hls_list_size",
+            "9",
+            "-hls_delete_threshold",
+            "4",
+            "-hls_flags",
+            "delete_segments+independent_segments+temp_file",
+            "-hls_segment_filename",
+            "part%d.ts",
+            "live.m3u8",
+        ]);
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     let job = unsafe {
         let j = CreateJobObjectW(std::ptr::null(), std::ptr::null());
@@ -130,35 +238,44 @@ pub fn start(exe: &Path, dir: &Path, demo: bool) -> Result<Capture, String> {
         }
         j
     };
-    let stream = sound.map(|(stream, rate, ch, rx)| {
-        let mut input = child.stdin.take().unwrap();
-        thread::spawn(move || {
-            let mut queue = std::collections::VecDeque::new();
-            let count = (rate / 50) as usize * ch as usize;
-            let mut tick = Instant::now();
-            loop {
-                tick += Duration::from_millis(20);
-                thread::sleep(tick.saturating_duration_since(Instant::now()));
-                for samples in rx.try_iter() {
-                    queue.extend(samples)
-                }
-                while queue.len() > count * 5 {
-                    queue.drain(..count);
-                }
-                let mut bytes = Vec::with_capacity(count * 4);
-                for _ in 0..count {
-                    bytes.extend_from_slice(&queue.pop_front().unwrap_or(0.0).to_le_bytes())
-                }
-                if input.write_all(&bytes).is_err() {
-                    break;
-                }
-            }
-        });
-        stream
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = mpsc::sync_channel(20);
+    let s = stop.clone();
+    thread::spawn(move || {
+        if let Err(e) = audio(pid, s, tx) {
+            eprintln!("Application audio unavailable. Continuing silently. {e}")
+        }
     });
+    let s = stop.clone();
+    thread::spawn(move || pump(pipe, rx, s));
+    let frames = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let f = frames.clone();
+    let mut input = child.stdin.take().unwrap();
+    let s = stop.clone();
+    thread::spawn(move || {
+        let mut tick = Instant::now();
+        while !s.load(Ordering::Relaxed) {
+            let frame = f.lock().unwrap().clone();
+            if !frame.is_empty() && input.write_all(&frame).is_err() {
+                break;
+            }
+            tick += Duration::from_millis(50);
+            if tick.elapsed() > Duration::from_millis(200) {
+                tick = Instant::now()
+            }
+            thread::sleep(tick.saturating_duration_since(Instant::now()));
+        }
+    });
+    let (commands, rx) = mpsc::sync_channel(32);
+    let f = frames.clone();
+    let runner = thread::spawn(move || browser.drive(rx, f, test));
     Ok(Capture {
         child,
         job,
-        _audio: stream,
+        stop,
+        commands,
+        browser: Some(runner),
+        frames,
     })
 }

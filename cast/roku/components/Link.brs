@@ -14,7 +14,7 @@ function transfer(url as string, post as boolean) as string
         ok=http.asyncGetToString()
     end if
     if not ok then return ""
-    ev=wait(3000,port)
+    ev=wait(9000,port)
     if type(ev)<>"roUrlEvent"
         http.asyncCancel()
         return ""
@@ -28,10 +28,35 @@ sub connectPC()
     port=CreateObject("roMessagePort")
     m.top.observeField("action",port)
     host=m.top.endpoint
-    token=transfer(host+"/pair/"+m.top.pin,true)
+    registry=CreateObject("roRegistrySection","HarborCast")
+    token=""
+    if m.top.pin=""
+        nonce=transfer(host+"/challenge",false)
+        if CreateObject("roRegex","^[0-9a-f]{32}$","").isMatch(nonce)
+            secretBytes=CreateObject("roByteArray")
+            secretBytes.fromAsciiString(registry.read("device"))
+            body=CreateObject("roByteArray")
+            body.fromAsciiString(nonce)
+            mac=CreateObject("roHMAC")
+            if mac.setup("sha256",secretBytes)=0
+                proof=lcase(mac.process(body).toHexString())
+                token=transfer(host+"/resume/"+proof,true)
+            end if
+        end if
+    else
+        pair=transfer(host+"/pair/"+m.top.pin,true)
+        if CreateObject("roRegex","^[0-9a-f]{32}:[0-9a-f]{32}$","").isMatch(pair)
+            token=left(pair,32)
+            registry.write("device",right(pair,32))
+            registry.write("ip",mid(host,8).split(":")[0])
+            registry.flush()
+        else if pair="denied"
+            token="denied"
+        end if
+    end if
     m.top.pin=""
     if not CreateObject("roRegex","^[0-9a-f]{32}$","").isMatch(token)
-        msg="Cannot reach PC. Check Wi-Fi, address and firewall."
+        msg="Check Wi-Fi and host. OK retries. Star changes the address."
         if token="denied" then msg="Pairing rejected. Check the code or restart the host."
         m.top.reply={state:"error",msg:msg}
         return
@@ -46,10 +71,14 @@ sub connectPC()
             first=false
             state=transfer(base+"state",false)
             clock.mark()
+            if state="error"
+                m.top.reply={state:"error",msg:"Close the sign-in window and check Brave. Press OK to reconnect."}
+                return
+            end if
             if state="" or state="denied"
                 failures=failures+1
                 if failures>=2
-                    m.top.reply={state:"error",msg:"PC disconnected. Restart the host to pair again."}
+                    m.top.reply={state:"error",msg:"PC disconnected. Press OK to reconnect."}
                     return
                 end if
             else
