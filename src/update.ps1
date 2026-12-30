@@ -1,4 +1,4 @@
-# Embedded Windows PowerShell worker for signed Harbor TV previews.
+# Embedded Windows PowerShell worker for signed stable releases.
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $root='https://github.com/PlasticBuild/Harbor-DNS/releases'
@@ -11,20 +11,9 @@ function Fetch([string]$url,[int]$limit) {
   return ,($http.GetByteArrayAsync($url).GetAwaiter().GetResult())
  } finally {$http.Dispose()}
 }
-function Select-Preview($releases) {
- $best=$null
- foreach($r in $releases){
-  if($r.draft -or !$r.prerelease -or $r.tag_name -cnotmatch '^v(\d{1,5}\.\d{1,5}\.\d{1,5})-preview\.1$'){continue}
-  $candidate=[version]$Matches[1]
-  if('Harbor.update' -cnotin $r.assets.name -or 'Harbor.exe' -cnotin $r.assets.name){continue}
-  if(!$best -or $candidate -gt $best){$best=$candidate}
- }
- if(!$best){throw 'No published TV update feed'}
- return $best.ToString()
-}
 function Verify-Release([string]$record) {
  $parts=$record.Trim().Split('|')
- if($parts.Length -ne 4 -or $parts[0] -cne 'Harbor-TV-preview-x64' -or $parts[1] -cnotmatch '^\d{1,5}\.\d{1,5}\.\d{1,5}$' -or $parts[2] -cnotmatch '^[A-F0-9]{64}$'){throw 'Invalid record'}
+ if($parts.Length -ne 4 -or $parts[0] -cne 'Harbor-DNS-x64' -or $parts[1] -cnotmatch '^\d{1,5}\.\d{1,5}\.\d{1,5}$' -or $parts[2] -cnotmatch '^[A-F0-9]{64}$'){throw 'Invalid record'}
  $rsa=[Security.Cryptography.RSACng]::new()
  try {
  $rsa.FromXmlString($env:HARBOR_PUBLIC)
@@ -80,13 +69,10 @@ try {
  if(!$parent){throw 'Missing host'}
  # Keep the original process handle even if Quit closes the pipe before WaitForExit.
  [void]$parent.Handle
- $json=[Text.Encoding]::UTF8.GetString((Fetch 'https://api.github.com/repos/PlasticBuild/Harbor-DNS/releases?per_page=50' 4194304))
- $latest=Select-Preview (ConvertFrom-Json -InputObject $json)
- $url="$root/download/v$latest-preview.1"
- $record=[Text.Encoding]::ASCII.GetString((Fetch "$url/Harbor.update" 4096))
+ $record=[Text.Encoding]::ASCII.GetString((Fetch "$root/latest/download/Harbor.update" 4096))
  $parts=Verify-Release $record
  $version=$parts[1]
- if($version -cne $latest){throw "Wrong release tag"}
+ $url="$root/download/v$version"
  if([version]$version -le [version]$env:HARBOR_CURRENT){[Console]::WriteLine('current');exit 0}
  if(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){[Console]::WriteLine('normal');exit 0}
  $image=Fetch "$url/Harbor.exe" 33554432

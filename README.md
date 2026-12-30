@@ -2,9 +2,9 @@
 
 Use your Roku remote to browse streaming websites in a separate Brave window running on your Windows PC. Harbor Cast shows that browser on your TV and sends your remote input back to the PC. Your regular desktop stays out of the stream.
 
-**[Download Harbor for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.2-preview.1/Harbor.exe)** · [Release notes and SHA-256](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.2-preview.1) · [TV setup and remote guide](TV-GUIDE.md)
+**[Download Harbor for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.3/Harbor.exe)** · [Release notes and SHA-256](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.3) · [TV setup and remote guide](TV-GUIDE.md)
 
-> **Preview 0.6.2** includes Harbor Cast 0.4.0. Local browser streaming and simulated Roku installation have been tested. Physical Roku playback and commercial streaming accounts are unverified. A service may reject sign-in, show black video or play ads. Harbor does not bypass DRM or remove ads embedded in video.
+> **Stable 0.6.3** includes Harbor Cast 0.4.0. Local browser streaming and simulated Roku installation have been tested. Physical Roku playback and commercial streaming accounts are unverified. A service may reject sign-in, show black video or play ads. Harbor does not bypass DRM or remove ads embedded in video.
 
 ## Get the TV running
 
@@ -33,11 +33,11 @@ Anyone controlling the paired Roku can use sites signed in to that browser profi
 
 ## Automatic updates
 
-**Upgrading from 0.6.1 or earlier?** Quit the old app from the tray and replace it once with the [Windows download above](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.2-preview.1/Harbor.exe). Keep the same filename and location so Windows startup still works. The older DNS updater cannot fetch TV previews.
+**Upgrading?** Harbor 0.6.2 preview receives the stable build automatically. The 0.5.0 DNS updater installs it on exit. For a manual upgrade, quit Harbor from the tray and replace Harbor.exe in the same folder to preserve startup settings.
 
 | Component | What happens automatically |
 | --- | --- |
-| Windows | Harbor checks GitHub at startup and every 12 hours for a newer signed TV preview. It verifies the release signature and executable hash, waits for an idle TV host, then restarts in the tray. |
+| Windows | Harbor checks GitHub at startup and every 12 hours for a newer signed stable release. It verifies the release signature and executable hash, waits for an idle TV host, then restarts in the tray. |
 | Roku | The updated host checks the selected Roku at startup and every 15 minutes while paired and idle. It installs a newer bundled channel only over an older Harbor Cast. |
 | AdGuard DNS rules | When enabled, the filter uses a separate cache. Harbor checks freshness hourly and refreshes rules after six hours. |
 
@@ -47,7 +47,7 @@ Use **More → Check for updates** to check now and reopen **More** for status. 
 
 Harbor began as a Rust DNS filter. The dashboard still supports PC-only filtering, Windows Mobile Hotspot and an existing LAN, plus nine DNS presets, block counters and estimated savings. DNS can block separate ad or tracker domains. It cannot distinguish an ad from a program served through the same domain.
 
-[DNS setup, firewall and recovery](DNS-GUIDE.md) · [Stable DNS-only release](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.5.0)
+[DNS setup, firewall and recovery](DNS-GUIDE.md) · [Previous DNS-only release](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.5.0)
 
 ## Source and testing
 

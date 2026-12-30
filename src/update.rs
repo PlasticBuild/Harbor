@@ -30,9 +30,10 @@ pub fn request_restart() -> bool {
 fn run() -> std::io::Result<String> {
     let path = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default())
         .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
-    let mut child = Command::new(path)
+    let mut child = Command::new(&path)
         .creation_flags(0x08000000)
-        .env("HARBOR_PUBLIC", include_str!("preview-public.xml"))
+        .env("PSModulePath", path.parent().unwrap().join("Modules"))
+        .env("HARBOR_PUBLIC", include_str!("release-public.xml"))
         .env("HARBOR_CURRENT", VERSION)
         .env("HARBOR_PROGRAM", std::env::current_exe()?)
         .env("HARBOR_PID", std::process::id().to_string())

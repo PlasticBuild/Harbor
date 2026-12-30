@@ -1,10 +1,10 @@
 # Harbor TV on Roku
 
-**[Download Harbor.exe for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.2-preview.1/Harbor.exe)** · [Release notes and checksum](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.2-preview.1)
+**[Download Harbor.exe for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.3/Harbor.exe)** · [Release notes and checksum](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.3)
 
-Harbor 0.6.2 preview combines the Windows DNS app and a background Brave browser for Roku. Open **Roku TV** in Harbor to set up the channel. The PC does the processing and must stay powered on, awake, signed in and connected to the same home network. No DNS changes, hotspot or separate Cast launcher are required.
+Harbor 0.6.3 combines the Windows DNS app and a background Brave browser for Roku. Open **Roku TV** in Harbor to set up the channel. The PC does the processing and must stay powered on, awake, signed in and connected to the same home network. No DNS changes, hotspot or separate Cast launcher are required.
 
-This is a preview. A local Brave test page worked with remote typing, QR enlargement and streaming. Physical Roku installation and commercial streaming accounts have not been tested. Some services reject background browsers or show black video. Harbor does not remove in-stream ads or bypass protected playback.
+A local Brave test page worked with remote typing, QR enlargement and streaming. Physical Roku installation and commercial streaming accounts have not been tested. Some services reject background browsers or show black video. Harbor does not remove in-stream ads or bypass protected playback.
 
 ## 1. Set up the PC once
 
@@ -24,7 +24,7 @@ This is a preview. A local Brave test page worked with remote typing, QR enlarge
 
 ### Automatic Windows and channel updates
 
-Install the 0.6.2 preview once over older builds. Harbor checks GitHub at startup and every 12 hours. A standard user running from a writable folder receives signed TV previews automatically. Harbor waits for the TV to be idle and manual DNS sessions to end, then restarts in the tray. Use **More → Check for updates** for an immediate check. See [update details](README.md#automatic-updates).
+Harbor checks GitHub at startup and every 12 hours. A standard user running from a writable folder receives signed stable releases automatically. Harbor waits for the TV to be idle and manual DNS sessions to end, then restarts in the tray. Use **More → Check for updates** for an immediate check. See [update details](README.md#automatic-updates).
 
 This Windows preview includes Harbor Cast **0.4.0**. When you run a newer Windows build with a newer channel, Harbor checks your selected Roku at TV host startup and every 15 minutes while paired and idle. Keep Developer Mode enabled. Harbor checks the saved serial and looks for the same device if its IP changed. It skips an empty slot, another app, an unknown or newer version, or a running developer channel.
 

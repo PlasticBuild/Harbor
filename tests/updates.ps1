@@ -3,16 +3,6 @@ $ErrorActionPreference='Stop'
 $scriptText=(Get-Content "$PSScriptRoot\..\src\update.ps1" -Raw).Replace("`r",'')
 $body=$scriptText.Substring(0,$scriptText.IndexOf("try {"+[char]10+" Add-Type"))
 . ([scriptblock]::Create($body))
-$assets=@(@{name='Harbor.exe'},@{name='Harbor.update'})
-$feed=@(
- @{tag_name='v1.9.0-preview.1';prerelease=$true;assets=$assets}
- @{tag_name='v1.10.0-preview.1';prerelease=$true;assets=$assets}
- @{tag_name='v3.0.0-preview.1';prerelease=$true;draft=$true;assets=$assets}
- @{tag_name='v4.0.0-preview.1';prerelease=$true;assets=@()}
- @{tag_name='v8.0.0';prerelease=$false;assets=$assets}
- @{tag_name='reader-v9.0.0';prerelease=$true;assets=$assets}
-)
-if((Select-Preview $feed) -ne '1.10.0'){throw 'Wrong release selected'}
 $key=[Security.Cryptography.RSACng]::new(2048)
 $env:HARBOR_PUBLIC=$key.ToXmlString($false)
 $env:HARBOR_CURRENT='1.0.0'
@@ -23,9 +13,12 @@ $target=Join-Path ([IO.Path]::GetTempPath()) ("Harbor-Test-"+[guid]::NewGuid()+"
 $original=(Get-FileHash -LiteralPath $target).Hash
 $image=[byte[]](77,90,0,42)
 $hash=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($image)).Replace('-','')
-$data="Harbor-TV-preview-x64|$version|$hash"
+$data="Harbor-DNS-x64|$version|$hash"
 $sig=$key.SignData([Text.Encoding]::ASCII.GetBytes($data),[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
 $record="$data|$([Convert]::ToBase64String($sig))"
+$rejected=$false
+try{Verify-Release ($record.Replace('Harbor-DNS-x64','Harbor-TV-preview-x64'))}catch{$rejected=$true}
+if(!$rejected){throw 'Preview record accepted'}
 $parts=Verify-Release $record
 if($parts[2] -ne $hash){throw 'Signature test failed'}
 $rejected=$false

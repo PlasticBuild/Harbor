@@ -355,7 +355,7 @@ unsafe fn act(h: HWND, id: usize) {
     }
     if id == 10 {
         update::check();
-        MessageBoxW(h,wide(&format!("{}\n\nHarbor checks at startup and every 12 hours. Open More again for the result. Verified TV previews restart Harbor in the tray when idle. Run as a standard user in a writable folder.",update::status())).as_ptr(),w!("Automatic updates"),MB_OK);
+        MessageBoxW(h,wide(&format!("{}\n\nHarbor checks at startup and every 12 hours. Open More again for the result. Verified stable updates restart Harbor in the tray when idle. Run as a standard user in a writable folder.",update::status())).as_ptr(),w!("Automatic updates"),MB_OK);
         return;
     }
     if id == 2 {
