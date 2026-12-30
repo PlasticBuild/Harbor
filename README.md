@@ -2,11 +2,11 @@
 
 Use your Roku remote to browse streaming websites in a dedicated background Brave process running on your Windows PC. Harbor Cast shows that browser on your TV and sends your remote input back to the PC. Your regular desktop stays out of the stream.
 
-**[Download Harbor for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.7/Harbor.exe)** · [Quick start PDF](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.7/Harbor-Quick-Start.pdf) · [Release notes and SHA-256](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.7) · [TV setup and remote guide](TV-GUIDE.md)
+**[Download Harbor for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.8/Harbor.exe)** · [Quick start PDF](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.8/Harbor-Quick-Start.pdf) · [Release notes and SHA-256](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.8) · [TV setup and remote guide](TV-GUIDE.md)
 
-> **Stable 0.6.7** includes Harbor Cast 0.4.1. Local browser streaming and simulated Roku installation have been tested. Physical Roku playback and commercial streaming accounts are unverified. A service may reject sign-in, show black video or play ads. Harbor does not bypass DRM or remove ads embedded in video.
+> **Stable 0.6.8** includes Harbor Cast 0.4.2. Local browser streaming and simulated Roku installation have been tested. Physical Roku playback and commercial streaming accounts are unverified. A service may reject sign-in, show black video or play ads. Harbor does not bypass DRM or remove ads embedded in video.
 
-> **Harbor 0.6.7** checks the Roku serial number and installed Harbor Cast version before showing pairing instructions. In a signed-out emulator test, SponsorBlock skipped a marked segment but YouTube playback stopped near the first minute. A pre-roll ad also appeared. Signed-in playback remains unverified.
+> **Harbor 0.6.8** adds **Verify on Roku** and **Open on Roku**, refreshes expired pairing codes and offers to update recognized older Windows copies in place. In a signed-out emulator test, SponsorBlock skipped a marked segment but YouTube playback stopped near the first minute. A pre-roll ad also appeared. Signed-in playback remains unverified.
 
 ## Get the TV running
 

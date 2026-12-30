@@ -1,6 +1,8 @@
 # Harbor TV on Roku
 
-**Local Windows build 0.6.8** — Extract all files together. Open Harbor.exe as a standard Windows user. If a recognized earlier copy is running, approve the update to back it up and replace it. If an update is already pending, let it finish first.
+**[Download Harbor for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.8/Harbor.exe)** · [Quick start PDF](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.8/Harbor-Quick-Start.pdf) · [Release notes and SHA-256](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.8)
+
+If Harbor Cast is missing, open **Roku TV → Find Roku / install or update** on the PC and select **Install Harbor**. Automatic channel updates only upgrade an existing Harbor Cast installation.
 
 Harbor 0.6.8 combines the Windows DNS app and a background Brave browser for Roku. Open **Roku TV** in Harbor to set up the channel. The PC does the processing and must stay powered on, awake, signed in and connected to the same home network. No DNS changes, hotspot or separate Cast launcher are required.
 
