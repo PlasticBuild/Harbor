@@ -1,8 +1,8 @@
 # Harbor TV on Roku
 
-**[Download Harbor.exe for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.7/Harbor.exe)** · [Quick start PDF](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.7/Harbor-Quick-Start.pdf) · [Release notes and checksum](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.7)
+**Local Windows build 0.6.8** — Extract all files together. Open Harbor.exe as a standard Windows user. If a recognized earlier copy is running, approve the update to back it up and replace it. If an update is already pending, let it finish first.
 
-Harbor 0.6.7 combines the Windows DNS app and a background Brave browser for Roku. Open **Roku TV** in Harbor to set up the channel. The PC does the processing and must stay powered on, awake, signed in and connected to the same home network. No DNS changes, hotspot or separate Cast launcher are required.
+Harbor 0.6.8 combines the Windows DNS app and a background Brave browser for Roku. Open **Roku TV** in Harbor to set up the channel. The PC does the processing and must stay powered on, awake, signed in and connected to the same home network. No DNS changes, hotspot or separate Cast launcher are required.
 
 A local Brave test page worked with remote typing, QR enlargement and streaming. Physical Roku installation and commercial streaming accounts have not been tested. Some services reject background browsers or show black video. Harbor does not remove in-stream ads or bypass protected playback.
 
@@ -19,22 +19,22 @@ A local Brave test page worked with remote typing, QR enlargement and streaming.
 1. Connect Roku and Windows to the same trusted home LAN. Follow [Roku’s Developer Mode setup](https://developer.roku.com/dev/docs/developer-setup), set a unique developer password and let the Roku restart.
 2. Click **Find again**. Check the serial against **Settings → System → About**. If the list is empty, type the Roku IP from **Settings → Network → About**. Harbor uses [Roku discovery and device queries](https://developer.roku.com/dev/docs/external-control-api). Guest network isolation, blocked multicast or restricted mobile app control can prevent detection. Entering an IP skips multicast, but device queries must still work.
 3. Enter the **developer password** you set on Roku. Keep **Save for automatic Harbor channel updates on this Roku** checked for hands-free upgrades. Select **Install Harbor** and confirm the device. Roku has one developer slot. This replaces any existing sideloaded app, including Harbor Reader. Store apps are unaffected.
-4. In Harbor 0.6.7, wait for **Harbor Cast 0.4.1 verified** and check the IP address. If Harbor Cast is missing, check Developer Mode and retry. If verification fails again, use the manual installation steps below and check the Roku installer for errors. Close the verified installer to see the pairing code. On the TV, open Harbor Cast, press **OK**, enter the eight-digit code within five minutes of host startup. Subsequent launches reconnect automatically. If the code expires, start the TV host again and close the installer without uploading again. The code is also under **Roku TV → TV status and pairing code**.
+4. Choose **Verify on Roku** to check the device without uploading or entering the password. If Harbor Cast is missing, click **Install Harbor**. Once verified, choose **Open on Roku**. This checks whether Harbor Cast actually opened. Close the installer and enter the eight-digit code on your TV. Expired codes refresh automatically while the pairing window is open. Reopen **Roku TV → TV status and pairing code** for a fresh code after expiration. The Roku developer installer uses the plain IP address without port 8060.
 5. If Windows Firewall asks, allow Harbor only on your trusted **Private** network. The Roku developer installer uses Digest authentication over local HTTP on TCP 80. Device queries use TCP 8060, discovery uses UDP 1900 and the TV host uses TCP 8796. Never forward these ports through the router.
 
 ### Automatic Windows and channel updates
 
 Harbor checks GitHub at startup and every 12 hours. A standard user running from a writable folder receives signed stable releases automatically. Harbor waits for the TV to be idle and manual DNS sessions to end, then restarts in the tray. Use **More → Check for updates** for an immediate check. See [update details](README.md#automatic-updates).
 
-This Windows release includes Harbor Cast **0.4.1**. When you run a newer Windows build with a newer channel, Harbor checks your selected Roku at TV host startup and every 15 minutes while paired and idle. Keep Developer Mode enabled. Harbor checks the saved serial and looks for the same device if its IP changed. It skips an empty slot, another app, an unknown or newer version, or a running developer channel.
+This Windows release includes Harbor Cast **0.4.2**. When you run a newer Windows build with a newer channel, Harbor checks your selected Roku at TV host startup and every 15 minutes while paired and idle. Keep Developer Mode enabled. Harbor checks the saved serial and looks for the same device if its IP changed. It skips an empty slot, another app, an unknown or newer version, or a running developer channel.
 
 Windows protects the developer password under your Windows account using DPAPI. **Roku TV → Disable automatic Roku updates** removes this saved password. **Forget paired Roku** also revokes TV pairing. To change devices or credentials, run **Find Roku / install or update** again.
 
-For manual installation, open **Roku TV → Open Roku ZIP folder**, visit **http://&lt;Roku-IP&gt;** on the PC and sign in as **rokudev** with the developer password. Upload **Harbor-TV-0.4.1.zip** from this PC and choose Install or Replace. The ZIP contains this PC’s public certificate and local address. Keep it private.
+For manual installation, open **Roku TV → Open Roku ZIP folder**, visit **http://&lt;Roku-IP&gt;** on the PC and sign in as **rokudev** with the developer password. Upload **Harbor-TV-0.4.2.zip** from this PC and choose Install or Replace. The ZIP contains this PC’s public certificate and local address. Keep it private.
 
 ## 3. Sign in on the PC or TV
 
-**YouTube in 0.6.7** — You can watch signed out. If YouTube stops playing, press Back to return to the launcher and Back again to end the session. On your PC choose **Sign in to streaming services → YouTube → OK**, select **Sign in** on YouTube, then close the popup and reopen Harbor on Roku. Anyone using the paired Roku can use this account. Signing in may help, but we have not verified that it fixes playback. SponsorBlock skips some community-marked segments. YouTube can still show ads.
+**YouTube in 0.6.8** — You can watch signed out. If YouTube stops playing, press Back to return to the launcher and Back again to end the session. On your PC choose **Sign in to streaming services → YouTube → OK**, select **Sign in** on YouTube, then close the popup and reopen Harbor on Roku. Anyone using the paired Roku can use this account. Signing in may help, but we have not verified that it fixes playback. SponsorBlock skips some community-marked segments. YouTube can still show ads.
 
 ### Before watching
 

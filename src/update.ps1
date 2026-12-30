@@ -31,7 +31,7 @@ function Install-Verified([byte[]]$image,[string]$hash,[string]$target,[string]$
  $stream=[IO.File]::Open($temp,'CreateNew','Write','None')
  try{$stream.Write($image,0,$image.Length);$stream.Flush($true)}finally{$stream.Dispose()}
  if((Get-FileHash -LiteralPath $temp).Hash -ne $hash){throw 'Staged file mismatch'}
- $restart=$false
+ $restart=$manual -eq $true
  if($parent){
   [Console]::WriteLine("ready $version")
   [Console]::Out.Flush()
@@ -39,7 +39,10 @@ function Install-Verified([byte[]]$image,[string]$hash,[string]$target,[string]$
   $parent.WaitForExit()
  }
  try {
-  if((Get-FileHash -LiteralPath $target).Hash -cne $original){return}
+  if((Get-FileHash -LiteralPath $target).Hash -cne $original){
+   if($manual){throw 'Running copy changed. Retry the update.'}
+   return
+  }
   if((Get-FileHash -LiteralPath $temp).Hash -cne $hash){throw 'Staged file changed'}
   [IO.File]::Replace($temp,$target,$backup)
   if((Get-FileHash -LiteralPath $target).Hash -cne $hash){throw 'Replacement mismatch'}
@@ -55,10 +58,38 @@ function Install-Verified([byte[]]$image,[string]$hash,[string]$target,[string]$
 function Start-Harbor([string]$target){
  $start=[Diagnostics.ProcessStartInfo]::new()
  $start.FileName=$target
- $start.Arguments='--tray'
+ if(!$manual){$start.Arguments='--tray'}
  $start.UseShellExecute=$false
  $start.WorkingDirectory=[IO.Path]::GetDirectoryName($target)
  [void][Diagnostics.Process]::Start($start)
+}
+function Update-OpenCopy($running,[string]$source,[string]$next) {
+ $target=$running.Path
+ if(!$target -or $target -eq $source){[Console]::WriteLine('current');return}
+ $original=(Get-FileHash -LiteralPath $target).Hash
+ $previous=@{
+  '2507B44287D65B0A5481B937541EFA29F49A1838C094C9408FC9EB402184B647'='0.6.4'
+  'EE465284E68A761D9F0A5849D82E7AAAD2092B19E5A4CF85368CF803E6449DAF'='0.6.6'
+  'FD122317B4F0B2FAD52F26622299E011DE31D32E1392A872784F58D17037515E'='0.6.7'
+ }[$original]
+ if($original -eq (Get-FileHash -LiteralPath $source).Hash){[Console]::WriteLine('current');return}
+ if(!$previous -or [version]$previous -ge [version]$next){throw 'Unrecognized or newer copy'}
+ $manifest=Join-Path ([IO.Path]::GetDirectoryName($source)) 'Harbor.update'
+ if([IO.File]::Exists($manifest)){
+  if((Get-Item -LiteralPath $manifest).Length -gt 4096){throw 'Invalid manifest'}
+  $record=[IO.File]::ReadAllText($manifest)
+ }else{
+  $record=[Text.Encoding]::ASCII.GetString((Fetch "$root/download/v$next/Harbor.update" 4096))
+ }
+ $parts=Verify-Release $record
+ if($parts[1] -cne $next -or (Get-FileHash -LiteralPath $source).Hash -cne $parts[2]){throw 'Wrong release'}
+ [Console]::WriteLine("replace $previous")
+ [Console]::Out.Flush()
+ if([Console]::ReadLine() -cne 'replace'){return}
+ if(!$running.WaitForExit(30000)){throw 'Harbor is still open'}
+ $env:HARBOR_CURRENT=$previous
+ $parent=$null
+ Install-Verified ([IO.File]::ReadAllBytes($source)) $parts[2] $target $original
 }
 try {
  Add-Type -AssemblyName System.Net.Http
@@ -69,6 +100,12 @@ try {
  if(!$parent){throw 'Missing host'}
  # Keep the original process handle even if Quit closes the pipe before WaitForExit.
  [void]$parent.Handle
+ $manual=$env:HARBOR_UPDATE_MODE -eq 'open-copy'
+ if($manual){
+  if(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Use a standard user'}
+  Update-OpenCopy $parent $target $env:HARBOR_CURRENT
+  exit 0
+ }
  $record=[Text.Encoding]::ASCII.GetString((Fetch "$root/latest/download/Harbor.update" 4096))
  $parts=Verify-Release $record
  $version=$parts[1]

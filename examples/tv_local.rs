@@ -6,7 +6,7 @@ fn main() {
         .expect("supply an isolated test folder");
     let root = std::path::Path::new(&dir);
     assert!(root.ends_with("tv-fixture") && !root.join("TVBrowser").exists());
-    harbor_cast::serve(root, Arc::new(AtomicBool::new(false)), true, |s| {
+    harbor_cast::serve(root, Arc::new(AtomicBool::new(false)), true, || false, |s| {
         println!("{s}")
     })
     .unwrap();

@@ -130,10 +130,49 @@ fn verify(key: &str, challenge: &str, proof: &str) -> bool {
     mac.update(challenge.as_bytes());
     mac.verify_slice(&bytes).is_ok()
 }
+const PIN_LIFETIME: Duration = Duration::from_secs(300);
+struct PairingCode {
+    value: String,
+    issued: Instant,
+    wall: std::time::SystemTime,
+    expired: bool,
+}
+impl PairingCode {
+    fn new(previous: &str) -> Self {
+        let mut value = previous.to_owned();
+        while value == previous {
+            let n = u64::from_str_radix(&secret()[..14], 16).unwrap() % 100_000_000;
+            value = format!("{n:08}");
+        }
+        Self { value, issued: Instant::now(), wall: std::time::SystemTime::now(), expired: false }
+    }
+    fn valid(&self) -> bool {
+        !self.expired && self.issued.elapsed() < PIN_LIFETIME
+            && self.wall.elapsed().is_ok_and(|age| age < PIN_LIFETIME)
+    }
+    fn refresh(&mut self, visible: bool) -> bool {
+        if self.valid() || (self.expired && !visible) {
+            return false;
+        }
+        if visible {
+            *self = Self::new(&self.value);
+        } else {
+            self.expired = true;
+        }
+        true
+    }
+    fn message(&self, ip: Ipv4Addr) -> String {
+        if self.expired {
+            return format!("PC address   {ip}\nPairing code   expired\n\nOpen TV status and pairing code to get a new code.");
+        }
+        format!("PC address   {ip}\nPairing code   {}\n\nUse the current code. It refreshes every five minutes.", self.value)
+    }
+}
 pub fn serve(
     root: &Path,
     quit: Arc<AtomicBool>,
     test: bool,
+    pairing_visible: impl Fn() -> bool,
     report: impl Fn(String),
 ) -> Result<(), String> {
     *PACKAGE.lock().unwrap() = None;
@@ -170,13 +209,10 @@ pub fn serve(
     } else {
         None
     };
-    let pin = format!(
-        "{:08}",
-        u64::from_str_radix(&secret()[..14], 16).unwrap() % 100_000_000
-    );
+    let mut pin = PairingCode::new("");
     let mut pairing = key.is_none();
     if pairing {
-        report(format!("PC address   {ip}\nPairing code   {pin}\n\nEnter this code on your Roku within five minutes."))
+        report(pin.message(ip))
     } else {
         report(format!("Ready for your paired Roku at {ip}."))
     }
@@ -187,13 +223,12 @@ pub fn serve(
     let mut directory = None;
     let mut last = Instant::now();
     let mut attempts = 0;
-    let begin = Instant::now();
     let mut challenge = None;
     let mut failed = false;
     let sends = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     while !quit.load(Ordering::Relaxed) && unsafe { GetAsyncKeyState(VK_F9 as i32) } >= 0 {
-        if pairing && begin.elapsed() > Duration::from_secs(300) {
-            return Err("Code expired. Restart Harbor Cast.".into());
+        if pairing && pin.refresh(pairing_visible()) {
+            report(pin.message(ip));
         }
         if key.is_some() && !path.exists() {
             break;
@@ -237,7 +272,11 @@ pub fn serve(
         let mut newkey = None;
         let mut accepted = false;
         if pairing && post && raw.starts_with("/pair/") {
-            if raw != format!("/pair/{pin}") {
+            if !pin.valid() {
+                response(r, 403, "Code expired");
+                continue;
+            }
+            if raw != format!("/pair/{}", pin.value) {
                 attempts += 1;
                 response(r, 403, "Wrong code");
                 if attempts >= 6 {
@@ -422,6 +461,22 @@ pub fn serve(
     Ok(())
 }
 
+#[test]
+fn pairing_expiration() {
+    let mut code = PairingCode::new("");
+    let old = code.value.clone();
+    assert!(!code.refresh(true));
+    code.wall -= PIN_LIFETIME;
+    assert!(!code.valid());
+    assert!(code.refresh(false));
+    assert!(!code.refresh(false));
+    assert!(!code.message(Ipv4Addr::LOCALHOST).contains(&old));
+    assert!(code.refresh(true) && code.valid() && code.value != old);
+    let previous = code.value.clone();
+    code.issued -= PIN_LIFETIME;
+    assert!(code.refresh(true) && code.valid() && code.value != previous);
+    assert!(code.value.len() == 8 && code.value.bytes().all(|b| b.is_ascii_digit()));
+}
 #[test]
 fn media_only() {
     for bad in [

@@ -2,7 +2,8 @@ pub fn can_restart() -> bool {
     !CONFIGURING.load(Relaxed)
         && !DESKTOP_OPEN.load(Relaxed)
         && !roku::busy()
-        && (!running() || status().starts_with("Ready for your paired"))
+        && (!running() || status().starts_with("Ready for your paired")
+            || status().contains("Pairing code   expired"))
 }
 use super::*;
 use harbor_cast::DesktopPage;
@@ -53,6 +54,7 @@ struct Host {
 static DESKTOP_OPEN: AtomicBool = AtomicBool::new(false);
 static HOST: Mutex<Option<Host>> = Mutex::new(None);
 static STATUS: Mutex<String> = Mutex::new(String::new());
+static PAIRING_VISIBLE: AtomicBool = AtomicBool::new(false);
 pub const READY_MSG: u32 = WM_APP + 94;
 fn root() -> PathBuf {
     PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("Windows local profile"))
@@ -67,10 +69,40 @@ fn running() -> bool {
 fn status() -> String {
     STATUS.lock().unwrap().clone()
 }
+unsafe extern "system" fn refresh_pairing(h: HWND, _: u32, _: usize, _: u32) {
+    let dialog = GetLastActivePopup(h);
+    if dialog == h || GetWindow(dialog, GW_OWNER) != h {
+        return;
+    }
+    let mut label = null_mut();
+    loop {
+        label = FindWindowExW(dialog, label, w!("Static"), null());
+        if label.is_null() {
+            return;
+        }
+        let mut text = [0u16; 1024];
+        let len = GetWindowTextW(label, text.as_mut_ptr(), text.len() as i32);
+        let old = String::from_utf16_lossy(&text[..len as usize]);
+        if old.starts_with("PC address   ") && old.contains("Pairing code   ") {
+            let current = format!("{}{}", status(), roku::info());
+            if current != old {
+                SetWindowTextW(label, wide(&current).as_ptr());
+            }
+            return;
+        }
+    }
+}
 pub unsafe fn details(h: HWND) {
     let mut text = status();
     if text.is_empty() {
         text = "Choose Set up / start TV first.".into()
+    }
+    let pairing = text.contains("Pairing code   ");
+    if pairing {
+        if PAIRING_VISIBLE.swap(true, Relaxed) {
+            return;
+        }
+        SetTimer(h, 7, 250, Some(refresh_pairing));
     }
     text.push_str(&roku::info());
     MessageBoxW(
@@ -79,6 +111,10 @@ pub unsafe fn details(h: HWND) {
         w!("Harbor  |  Roku TV"),
         MB_OK | MB_ICONINFORMATION,
     );
+    if pairing {
+        KillTimer(h, 7);
+        PAIRING_VISIBLE.store(false, Relaxed);
+    }
 }
 unsafe fn start(h: HWND, interactive: bool) {
     if running() {
@@ -111,7 +147,7 @@ unsafe fn start(h: HWND, interactive: bool) {
     *STATUS.lock().unwrap() = "Preparing the TV browser…".into();
     let worker = thread::spawn(move || {
         let mut_once = AtomicBool::new(true);
-        let result = harbor_cast::serve(&root(), flag.clone(), false, |line| {
+        let result = harbor_cast::serve(&root(), flag.clone(), false, || PAIRING_VISIBLE.load(Relaxed), |line| {
             let show = line.contains("Pairing code") || line.starts_with("Ready for your paired");
             *STATUS.lock().unwrap() = line;
             if show && mut_once.swap(false, Relaxed) && !flag.load(Relaxed) {

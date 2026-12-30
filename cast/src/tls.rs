@@ -79,6 +79,13 @@ fn bundle(root: &Path, ca: &str, ip: Ipv4Addr) -> Result<(), Box<dyn std::error:
         zip.start_file(name, options)?;
         zip.write_all(data.as_bytes())?;
     }
+    for (name, image) in [
+        ("images/harbor-hd.png", include_bytes!("../roku/images/harbor-hd.png").as_slice()),
+        ("images/harbor-fhd.png", include_bytes!("../roku/images/harbor-fhd.png").as_slice()),
+    ] {
+        zip.start_file(name, options)?;
+        zip.write_all(image)?;
+    }
     zip.start_file("host.txt", options)?;
     zip.write_all(ip.to_string().as_bytes())?;
     zip.finish()?;

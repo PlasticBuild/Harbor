@@ -27,7 +27,7 @@ pub fn request_restart() -> bool {
     *STATUS.lock().unwrap() = "Update interrupted. Will retry.".into();
     false
 }
-fn run() -> std::io::Result<String> {
+fn worker(pid: u32, mode: &str) -> std::io::Result<(Child, String)> {
     let path = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default())
         .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
     let mut child = Command::new(&path)
@@ -36,7 +36,8 @@ fn run() -> std::io::Result<String> {
         .env("HARBOR_PUBLIC", include_str!("release-public.xml"))
         .env("HARBOR_CURRENT", VERSION)
         .env("HARBOR_PROGRAM", std::env::current_exe()?)
-        .env("HARBOR_PID", std::process::id().to_string())
+        .env("HARBOR_PID", pid.to_string())
+        .env("HARBOR_UPDATE_MODE", mode)
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -49,7 +50,46 @@ fn run() -> std::io::Result<String> {
         .spawn()?;
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut line)?;
-    let line = line.trim();
+    Ok((child, line.trim().to_owned()))
+}
+pub unsafe fn open_copy(old: super::HWND) {
+    use super::*;
+    let mut pid = 0;
+    GetWindowThreadProcessId(old, &mut pid);
+    let result = (|| -> std::io::Result<bool> {
+        let (mut child, line) = worker(pid, "open-copy")?;
+        if line == "current" {
+            let _ = child.wait();
+            tray::show(old);
+            return Ok(true);
+        }
+        let Some(previous) = line.strip_prefix("replace ") else {
+            let _ = child.wait();
+            return Ok(false);
+        };
+        let prompt = format!("Update the running Harbor {previous} to {VERSION}?\n\nHarbor will close the old copy, back it up and reopen the new version in the same folder. This interrupts TV streaming and may stop DNS filtering.");
+        if MessageBoxW(null_mut(), wide(&prompt).as_ptr(), w!("Update Harbor"), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES {
+            drop(child.stdin.take());
+            let _ = child.wait();
+            return Ok(true);
+        }
+        let mut current = 0;
+        GetWindowThreadProcessId(old, &mut current);
+        if current != pid || PostMessageW(old, tray::QUIT, 0, 0) == 0 {
+            drop(child.stdin.take());
+            let _ = child.wait();
+            return Ok(false);
+        }
+        child.stdin.take().unwrap().write_all(b"replace\n")?;
+        Ok(child.wait()?.success())
+    })();
+    if !matches!(result, Ok(true)) {
+        MessageBoxW(null_mut(), w!("Harbor could not update the running copy. Quit Harbor from the tray, extract the complete update ZIP and run Harbor.exe as a standard user."), w!("Update Harbor"), MB_OK | MB_ICONWARNING);
+    }
+}
+fn run() -> std::io::Result<String> {
+    let (mut child, line) = worker(std::process::id(), "automatic")?;
+    let line = line.as_str();
     if let Some(next) = line.strip_prefix("ready ") {
         *PENDING.lock().unwrap() = Some(child);
         return Ok(format!("Verified v{next}. Restart pending while busy."));

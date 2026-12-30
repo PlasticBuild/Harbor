@@ -101,9 +101,10 @@ function Test-Upgrade($slot,$version) {
 function Test-InstallFailure([string]$html) {
     return $html -match 'Install Failure|Compilation Failed|"type"\s*:\s*"error"|<font[^>]+color\s*=\s*["'']?red'
 }
-function Confirm-HarborInstall($device) {
+function Confirm-HarborInstall($device,[bool]$single=$false) {
     $timer=[Diagnostics.Stopwatch]::StartNew()
-    for($i=0;$i -lt 16 -and $timer.Elapsed.TotalSeconds -lt 12;$i++){
+    $limit=if($single){1}else{16}
+    for($i=0;$i -lt $limit -and $timer.Elapsed.TotalSeconds -lt 12;$i++){
         if($i){Start-Sleep -Milliseconds 750}
         $reason='Cannot read the Roku app list. Check the network and mobile app control settings.'
         try {
@@ -113,10 +114,11 @@ function Confirm-HarborInstall($device) {
             $reason="Roku did not report Harbor Cast $targetVersion. Check the ZIP and retry."
             if($slot.Version -notmatch '^\d{1,5}\.\d{1,5}(\.\d{1,5})?(\.0)?$'){continue}
             $v=($slot.Version.Split('.')+@('0'))[0..2] -join '.'
-            if([version]$v -ne $targetVersion){continue}
+            if(!$single -and [version]$v -ne $targetVersion){$reason="Harbor Cast $v is installed. This PC includes $targetVersion.";continue}
             $reason='Cannot confirm the Roku serial. Find the device again.'
             $confirmed=Get-RokuInfo $device.Address $device.Serial
             if(!$confirmed.Developer){throw 'Developer Mode is off.'}
+            if($single){return $v}
             return 'verified'
         }catch{
             if($_.Exception.Message -match '^(Roku identity changed|Developer Mode is off)'){throw}
@@ -124,11 +126,26 @@ function Confirm-HarborInstall($device) {
     }
     throw "Installation not confirmed on $($device.Address). $reason"
 }
+function Open-HarborOnRoku($device) {
+    $version=Confirm-HarborInstall $device $true
+    $client=New-RokuClient $device.Address
+    try {
+        $response=$client.PostAsync("http://$($device.Address):8060/launch/dev",[Net.Http.ByteArrayContent]::new([byte[]]@())).GetAwaiter().GetResult()
+        if(!$response.IsSuccessStatusCode){throw 'Harbor is installed, but Roku refused to launch it. Check mobile app control settings.'}
+    }finally{$client.Dispose()}
+    for($i=0;$i -lt 8;$i++){
+        Start-Sleep -Milliseconds 650
+        try{$doc=Get-RokuXml $device.Address 'active-app'}catch{break}
+        $app=$doc.SelectSingleNode('/active-app/app[@id="dev"]')
+        if($app -and $app.InnerText.Trim() -ceq 'Harbor Cast'){return $version}
+    }
+    throw 'Harbor is installed, but Roku did not confirm it opened. Check the TV for a launch error.'
+}
 function Send-HarborPackage($device,[Security.SecureString]$password,[bool]$automatic) {
     $check=Get-RokuInfo $device.Address $device.Serial
     if(!$check.Developer){throw 'Developer Mode is off.'}
+    $slot=Get-RokuSlot $device.Address
     if($automatic){
-        $slot=Get-RokuSlot $device.Address
         if(!(Test-Upgrade $slot $targetVersion)){return 'skipped'}
         $active=Get-RokuXml $device.Address 'active-app'
         if(!$active.SelectSingleNode('/active-app/app') -or $active.SelectSingleNode('/active-app/app[@id="dev"]')){return 'busy'}
@@ -139,18 +156,23 @@ function Send-HarborPackage($device,[Security.SecureString]$password,[bool]$auto
     try{$digest=[BitConverter]::ToString($sha.ComputeHash($data)).Replace('-','')}finally{$sha.Dispose()}
     if($digest -ne $env:HARBOR_ARCHIVE_SHA){throw 'Channel changed. Restart TV setup in Harbor.'}
     $client=New-RokuClient $check.Address $password
-    $form=[Net.Http.MultipartFormDataContent]::new()
+    $boundary='Harbor'+[guid]::NewGuid().ToString('N')
+    $form=[Net.Http.MultipartFormDataContent]::new($boundary)
+    $form.Headers.ContentType.Parameters[0].Value=$boundary
     try {
+        $action=if($slot.Name){'Replace'}else{'Install'}
+        $form.Add([Net.Http.StringContent]::new($action),'"mysubmit"')
         $part=[Net.Http.ByteArrayContent]::new($data)
         $part.Headers.ContentType=[Net.Http.Headers.MediaTypeHeaderValue]::new('application/zip')
-        $form.Add($part,'archive','Harbor-TV.zip')
-        $form.Add([Net.Http.StringContent]::new('Install'),'mysubmit')
-        if($automatic){$form.Add([Net.Http.StringContent]::new('0'),'dev_autolaunch')}
+        $part.Headers.ContentDisposition=[Net.Http.Headers.ContentDispositionHeaderValue]::Parse('form-data; name="archive"; filename="Harbor-TV.zip"')
+        $form.Add($part)
+        if($automatic){$form.Add([Net.Http.StringContent]::new('0'),'"dev_autolaunch"')}
         $response=$client.PostAsync("http://$($check.Address)/plugin_install",$form).GetAwaiter().GetResult()
         if([int]$response.StatusCode -eq 401){throw 'Developer authentication failed. Check the Roku developer password.'}
         if(!$response.IsSuccessStatusCode){throw 'The Roku developer installer refused the upload.'}
         $html=$response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
-        if(Test-InstallFailure $html){throw 'The Roku developer installer reported an error.'}
+        if($html -match 'compilation failed|compile error|syntax error'){throw 'The Roku developer installer could not compile Harbor Cast. Check the developer installer page for details.'}
+        if(Test-InstallFailure $html){throw 'The Roku developer installer reported an error. Open the Roku IP in a browser to check the ZIP manually.'}
     } finally {$form.Dispose();$client.Dispose()}
     Confirm-HarborInstall $check
 }
@@ -188,7 +210,7 @@ function Show-RokuInstaller {
     Add-Type -AssemblyName System.Drawing
     [Windows.Forms.Application]::EnableVisualStyles()
     $form=[Windows.Forms.Form]::new()
-    $form.Text='Harbor | Roku TV'
+    $form.Text="Harbor $env:HARBOR_WINDOWS on Windows  |  Roku TV"
     $form.StartPosition='CenterScreen'
     $form.AutoScaleMode='Dpi'
     $form.Font=[Drawing.Font]::new('Segoe UI',10)
@@ -210,9 +232,9 @@ function Show-RokuInstaller {
         $form.Controls.Add($ctrl)
         return $ctrl
     }
-    $heading=Add-HarborControl Label 28 20 550 40 'Install Harbor on Roku'
+    $heading=Add-HarborControl Label 28 20 550 40 "Harbor Cast $targetVersion for Roku"
     $heading.Font=[Drawing.Font]::new('Segoe UI',18,[Drawing.FontStyle]::Bold)
-    $hint=Add-HarborControl Label 30 71 548 44 'Choose your Roku on this trusted home network. Developer Mode must be on. Installing replaces the one existing developer app.'
+    $hint=Add-HarborControl Label 30 71 548 44 'Verify on Roku checks the app list without a password. Installing requires Developer Mode and replaces the current developer app.'
     $choices=Add-HarborControl ComboBox 30 127 408 34 ''
     $choices.DropDownStyle='DropDownList'
     $refresh=Add-HarborControl Button 451 124 120 34 'Find again'
@@ -227,14 +249,20 @@ function Show-RokuInstaller {
     $note=Add-HarborControl Label 30 330 540 54 'Windows protects the saved password for this user. Harbor uses the Roku developer installer over local HTTP with Digest authentication.'
     $status=Add-HarborControl Label 30 390 540 78 'Looking for Roku devices...'
     $status.ForeColor=[Drawing.ColorTranslator]::FromHtml('#83EFDC')
-    $install=Add-HarborControl Button 30 483 366 42 'Install Harbor'
+    $install=Add-HarborControl Button 30 483 140 42 'Install Harbor'
+    $verify=Add-HarborControl Button 178 483 140 42 'Verify on Roku'
+    $open=Add-HarborControl Button 326 483 140 42 'Open on Roku'
     $install.BackColor=[Drawing.ColorTranslator]::FromHtml('#76E6CC')
     $install.ForeColor=$form.BackColor
-    $close=Add-HarborControl Button 410 483 161 42 'Cancel'
+    $close=Add-HarborControl Button 474 483 97 42 'Cancel'
     $close.DialogResult='Cancel'
     $form.CancelButton=$close
     $choices.Add_SelectedIndexChanged({
         if($choices.SelectedIndex -ge 0){$addressBox.Text=$script:found[$choices.SelectedIndex].Address}
+    })
+    $addressBox.Add_TextChanged({
+        if($script:finished){$script:finished=$false;$install.Enabled=$true;$refresh.Enabled=$true;$close.Text='Cancel'}
+        $status.Text='Verify the selected Roku before installing.'
     })
     $discover={
         $install.Enabled=$false;$refresh.Enabled=$false
@@ -256,6 +284,31 @@ function Show-RokuInstaller {
     }
     $form.Add_Shown($discover)
     $refresh.Add_Click($discover)
+    $checkRoku={
+        param($sender,$eventArgs)
+        $ip=$addressBox.Text.Trim()
+        if(!(Test-HomeIPv4 $ip)){$status.Text='Choose a Roku or enter its private IPv4 address.';return}
+        $status.Text='Reading the Roku app list...';$form.Refresh()
+        try {
+            $expected=''
+            foreach($dev in $script:found){if($dev.Address -eq $ip){$expected=$dev.Serial}}
+            $selected=Get-RokuInfo $ip $expected
+            if(!$selected.Developer){throw 'Developer Mode is off. Enable it on Roku and restart the device.'}
+            if($sender -eq $open){
+                $version=Open-HarborOnRoku $selected
+                $status.Text="Roku confirmed Harbor Cast $version is open on $ip. Close this window and choose TV status and pairing code."
+            }else{
+                $version=Confirm-HarborInstall $selected $true
+                $status.Text="Harbor Cast $version verified on $ip (serial $($selected.Serial)). Choose Open on Roku."
+            }
+        }catch{
+            $script:finished=$false;$install.Enabled=$true;$refresh.Enabled=$true;$close.Text='Cancel'
+            $status.Text='Could not reach the Roku. Check its IP and mobile app control settings.'
+            if($_.Exception.Message -match '^(Developer Mode|Installation not confirmed|Roku identity|Harbor is installed)'){$status.Text=$_.Exception.Message}
+        }
+    }
+    $verify.Add_Click($checkRoku)
+    $open.Add_Click($checkRoku)
     $install.Add_Click({
         $ip=$addressBox.Text.Trim()
         if(!(Test-HomeIPv4 $ip)){$status.Text='Choose a Roku or enter its private IPv4 address.';return}

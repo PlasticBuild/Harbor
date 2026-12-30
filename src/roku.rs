@@ -56,6 +56,7 @@ fn installer(ip: std::net::Ipv4Addr, sha: String, manual: bool) -> Option<String
         .env("HARBOR_LAN", ip.to_string())
         .env("HARBOR_ARCHIVE_SHA", sha)
         .env("HARBOR_CHANNEL", harbor_cast::CHANNEL)
+        .env("HARBOR_WINDOWS", env!("CARGO_PKG_VERSION"))
         .env("HARBOR_INSTALL", if manual { "manual" } else { "auto" })
         .stdin(Stdio::null())
         .stderr(Stdio::null())

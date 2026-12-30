@@ -690,7 +690,9 @@ fn main() {
         if args.len() == 1 || hidden || setup {
             let old = FindWindowW(w!("HarborWindow"), w!("Harbor  |  DNS filter"));
             if !old.is_null() {
-                if !hidden {
+                if args.len() == 1 {
+                    update::open_copy(old)
+                } else if !hidden {
                     tray::show(old)
                 }
                 return;
