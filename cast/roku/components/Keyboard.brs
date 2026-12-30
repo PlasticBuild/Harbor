@@ -63,7 +63,7 @@ sub typingReply()
     if m.worker=invalid then return
     answerText=m.worker.typing
     if answerText="OK" then return
-    if left(answerText,3)="qr:" and m.mode="preview"
+    if left(answerText,3)="qr:" and (m.mode="preview" or m.mode="watch")
         m.top.findNode("scanSite").text="Code shown on "+mid(answerText,4)
         m.top.findNode("scanHint").text="Looking for a single QR code ..."
         m.scan.visible=true
@@ -72,7 +72,7 @@ sub typingReply()
         m.qrTimer.control="start"
         return
     end if
-    if m.waitField and left(answerText,5)="site:" and m.mode="preview"
+    if m.waitField and left(answerText,5)="site:" and (m.mode="preview" or m.mode="watch")
         m.origin.text="Typing on "+mid(answerText,6)+"     /     Check this address before typing"
         m.waitField=false
         m.shifted=false
@@ -80,6 +80,7 @@ sub typingReply()
         m.keyIndex=10
         paintKeys()
         m.keyboard.visible=true
+        feedback()
         m.bar.visible=false
         m.dot.visible=false
     else

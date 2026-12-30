@@ -24,16 +24,21 @@ use windows_sys::Win32::{
 pub struct Capture {
     pub child: Child,
     job: HANDLE,
-    pub commands: mpsc::SyncSender<String>,
+    pub commands: mpsc::SyncSender<(String, Option<mpsc::Sender<bool>>)>,
     pub keys: mpsc::SyncSender<(u8, mpsc::Sender<String>)>,
     stop: Arc<AtomicBool>,
+    sound: Option<thread::JoinHandle<()>>,
+    pub audio_failed: Arc<AtomicBool>,
     browser: Option<thread::JoinHandle<()>>,
     pub frames: Arc<Mutex<Vec<u8>>>,
 }
 impl Drop for Capture {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        let _ = self.commands.try_send("stop".into());
+        if let Some(t) = self.sound.take() {
+            let _ = t.join();
+        }
+        let _ = self.commands.try_send(("stop".into(),None));
         let _ = self.child.kill();
         let _ = self.child.wait();
         unsafe {
@@ -49,8 +54,62 @@ impl Capture {
         self.child.try_wait().ok() == Some(None) && !self.browser.as_ref().unwrap().is_finished()
     }
 }
+const QUIET: f32 = 0.000001;
+struct TvVolume {
+    volume: windows::Win32::Media::Audio::ISimpleAudioVolume,
+    session: windows::Win32::Media::Audio::IAudioSessionControl,
+    original: f32,
+    since: Instant,
+}
+impl Drop for TvVolume {
+    fn drop(&mut self) {
+        unsafe {
+            if self.volume.GetMasterVolume().ok() == Some(QUIET) {
+                let _ = self.volume.SetMasterVolume(self.original, std::ptr::null());
+            }
+        }
+    }
+}
+impl TvVolume {
+    fn attach(ids: &[u32]) -> Option<Self> {
+        use windows::{core::Interface, Win32::{Media::Audio::*, System::Com::*}};
+        unsafe {
+            let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+            let endpoint = devices.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?;
+            let manager: IAudioSessionManager2 = endpoint.Activate(CLSCTX_ALL, None).ok()?;
+            let sessions = manager.GetSessionEnumerator().ok()?;
+            for i in 0..sessions.GetCount().ok()? {
+                let Ok(s) = sessions.GetSession(i) else { continue };
+                if s.GetState().ok() == Some(windows::Win32::Media::Audio::AudioSessionStateExpired) {continue}
+                let Ok(pid) = s.cast::<IAudioSessionControl2>().and_then(|c| c.GetProcessId()) else {continue};
+                if !ids.contains(&pid) {continue}
+                let volume = s.cast::<ISimpleAudioVolume>().ok()?;
+                let original = volume.GetMasterVolume().ok()?;
+                if original < QUIET || volume.GetMute().ok()?.as_bool() {continue}
+                // Muting a Windows session also silences its process loopback.
+                volume.SetMasterVolume(QUIET, std::ptr::null()).ok()?;
+                return Some(Self { session: s, volume, original, since: Instant::now() });
+            }
+        }
+        None
+    }
+    fn recover(&self, bytes: &mut [u8]) {
+        if unsafe { self.volume.GetMasterVolume() }.ok() != Some(QUIET) {return}
+        if self.since.elapsed() < Duration::from_millis(100) {
+            bytes.fill(0);
+            return;
+        }
+        let read = |s: &[u8]| f32::from_le_bytes(s.try_into().unwrap());
+        if bytes.chunks_exact(4).any(|s| read(s).abs() > QUIET * 1.1) {return}
+        for s in bytes.chunks_exact_mut(4) {
+            let sample = (read(s) / QUIET).clamp(-1., 1.);
+            s.copy_from_slice(&sample.to_le_bytes());
+        }
+    }
+}
 fn audio(
     pid: u32,
+    processes: Arc<Mutex<Vec<u32>>>,
     stop: Arc<AtomicBool>,
     tx: mpsc::SyncSender<Vec<u8>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -71,11 +130,24 @@ fn audio(
     let input = device.get_audiocaptureclient()?;
     device.start_stream()?;
     let mut q = VecDeque::new();
+    let mut route: Option<TvVolume> = None;
+    let mut next = Instant::now();
     while !stop.load(Ordering::Relaxed) {
+        if Instant::now() >= next {
+            if route.as_ref().is_some_and(|r| unsafe {r.session.GetState()}.is_ok_and(|s| s != windows::Win32::Media::Audio::AudioSessionStateExpired)) {
+                next = Instant::now() + Duration::from_secs(1);
+            } else {
+                route.take();
+                route = TvVolume::attach(&processes.lock().unwrap().clone());
+                next = Instant::now() + Duration::from_millis(120);
+            }
+        }
         let _ = event.wait_for_event(100);
         while input.get_next_packet_size()?.unwrap_or(0) > 0 {
             input.read_from_device_to_deque(&mut q)?;
-            let _ = tx.try_send(q.drain(..).collect());
+            let mut bytes: Vec<_> = q.drain(..).collect();
+            if let Some(mixer) = &route { mixer.recover(&mut bytes); }
+            let _ = tx.try_send(bytes);
         }
     }
     device.stop_stream()?;
@@ -153,7 +225,7 @@ pub fn start(exe: &Path, dir: &Path, mut browser: Browser, test: bool) -> Result
             "-analyzeduration",
             "1",
             "-framerate",
-            "20",
+            "30",
             "-i",
             "pipe:0",
             "-f",
@@ -183,9 +255,9 @@ pub fn start(exe: &Path, dir: &Path, mut browser: Browser, test: bool) -> Result
             "-pix_fmt",
             "yuv420p",
             "-r",
-            "20",
+            "30",
             "-g",
-            "20",
+            "18",
             "-sc_threshold",
             "0",
             "-b:v",
@@ -205,7 +277,7 @@ pub fn start(exe: &Path, dir: &Path, mut browser: Browser, test: bool) -> Result
             "-f",
             "hls",
             "-hls_time",
-            "1",
+            "0.6",
             "-hls_list_size",
             "9",
             "-hls_delete_threshold",
@@ -242,9 +314,14 @@ pub fn start(exe: &Path, dir: &Path, mut browser: Browser, test: bool) -> Result
 
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::sync_channel(20);
+    let processes = Arc::new(Mutex::new(vec![pid]));
+    let ids = processes.clone();
+    let audio_failed = Arc::new(AtomicBool::new(false));
+    let failure = audio_failed.clone();
     let s = stop.clone();
-    thread::spawn(move || {
-        if let Err(e) = audio(pid, s, tx) {
+    let sound = thread::spawn(move || {
+        if let Err(e) = audio(pid, ids, s, tx) {
+            failure.store(true, Ordering::Relaxed);
             eprintln!("Application audio unavailable. Continuing silently. {e}")
         }
     });
@@ -261,7 +338,7 @@ pub fn start(exe: &Path, dir: &Path, mut browser: Browser, test: bool) -> Result
             if !frame.is_empty() && input.write_all(&frame).is_err() {
                 break;
             }
-            tick += Duration::from_millis(50);
+            tick += Duration::from_nanos(1_000_000_000 / 30);
             if tick.elapsed() > Duration::from_millis(200) {
                 tick = Instant::now()
             }
@@ -271,10 +348,12 @@ pub fn start(exe: &Path, dir: &Path, mut browser: Browser, test: bool) -> Result
     let (commands, rx) = mpsc::sync_channel(32);
     let f = frames.clone();
     let (keys, krx) = mpsc::sync_channel(1);
-    let runner = thread::spawn(move || browser.drive(rx, krx, f, test));
+    let runner = thread::spawn(move || browser.drive(rx, krx, f, processes, test));
     Ok(Capture {
         child,
         job,
+        sound: Some(sound),
+        audio_failed,
         stop,
         commands,
         keys,

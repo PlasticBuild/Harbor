@@ -1,12 +1,11 @@
 [package]
 name = "harbor-cast"
-version = "0.4.2"
+version = "0.4.3"
 edition = "2021"
 
-[dev-dependencies]
+[dependencies]
 qrcode = {version="0.14",default-features=false}
 
-[dependencies]
 quircs = "0.10.3"
 jpeg-decoder = {version="0.3",default-features=false}
 png = "0.17"
@@ -15,6 +14,7 @@ zip = {version="2",default-features=false}
 sha2 = "0.10"
 tiny_http = { version="0.12", default-features=false, features=["ssl-rustls"] }
 wasapi = "0.29"
+windows = {version="0.62",features=["Win32_Media_Audio","Win32_System_Com","Win32_System_Com_StructuredStorage","Win32_System_Variant"]}
 windows-core = "0.101"
 tungstenite = "0.28"
 serde_json = "1"

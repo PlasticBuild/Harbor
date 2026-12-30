@@ -1,10 +1,10 @@
 # Harbor TV on Roku
 
-**[Download Harbor for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.8/Harbor.exe)** · [Quick start PDF](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.8/Harbor-Quick-Start.pdf) · [Release notes and SHA-256](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.8)
+[Download Harbor 0.6.10 for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.10/Harbor.exe) · [Release notes and checksums](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.10)
 
 If Harbor Cast is missing, open **Roku TV → Find Roku / install or update** on the PC and select **Install Harbor**. Automatic channel updates only upgrade an existing Harbor Cast installation.
 
-Harbor 0.6.8 combines the Windows DNS app and a background Brave browser for Roku. Open **Roku TV** in Harbor to set up the channel. The PC does the processing and must stay powered on, awake, signed in and connected to the same home network. No DNS changes, hotspot or separate Cast launcher are required.
+Harbor 0.6.10 combines the Windows DNS app and a background Brave browser for Roku. Open **Roku TV** in Harbor to set up the channel. The PC does the processing and must stay powered on, awake, signed in and connected to the same home network. No DNS changes, hotspot or separate Cast launcher are required.
 
 A local Brave test page worked with remote typing, QR enlargement and streaming. Physical Roku installation and commercial streaming accounts have not been tested. Some services reject background browsers or show black video. Harbor does not remove in-stream ads or bypass protected playback.
 
@@ -28,15 +28,24 @@ A local Brave test page worked with remote typing, QR enlargement and streaming.
 
 Harbor checks GitHub at startup and every 12 hours. A standard user running from a writable folder receives signed stable releases automatically. Harbor waits for the TV to be idle and manual DNS sessions to end, then restarts in the tray. Use **More → Check for updates** for an immediate check. See [update details](README.md#automatic-updates).
 
-This Windows release includes Harbor Cast **0.4.2**. When you run a newer Windows build with a newer channel, Harbor checks your selected Roku at TV host startup and every 15 minutes while paired and idle. Keep Developer Mode enabled. Harbor checks the saved serial and looks for the same device if its IP changed. It skips an empty slot, another app, an unknown or newer version, or a running developer channel.
+This Windows release includes Harbor Cast **0.4.3**. When you run a newer Windows build with a newer channel, Harbor checks your selected Roku at TV host startup and every 15 minutes while paired and idle. Keep Developer Mode enabled. Harbor checks the saved serial and looks for the same device if its IP changed. It skips an empty slot, another app, an unknown or newer version, or a running developer channel.
 
 Windows protects the developer password under your Windows account using DPAPI. **Roku TV → Disable automatic Roku updates** removes this saved password. **Forget paired Roku** also revokes TV pairing. To change devices or credentials, run **Find Roku / install or update** again.
 
-For manual installation, open **Roku TV → Open Roku ZIP folder**, visit **http://&lt;Roku-IP&gt;** on the PC and sign in as **rokudev** with the developer password. Upload **Harbor-TV-0.4.2.zip** from this PC and choose Install or Replace. The ZIP contains this PC’s public certificate and local address. Keep it private.
+For manual installation, open **Roku TV → Open Roku ZIP folder**, visit **http://&lt;Roku-IP&gt;** on the PC and sign in as **rokudev** with the developer password. Upload **Harbor-TV-0.4.3.zip** from this PC and choose Install or Replace. The ZIP contains this PC’s public certificate and local address. Keep it private.
+
+## Control the same session from your phone or PC
+
+Connect Harbor Cast on Roku and leave the streaming service list open.
+
+- **Phone** — On the same home Wi-Fi, scan the QR at the top right or type the displayed HTTPS address including port 8796. Verify that the address matches the PC. Harbor uses a local certificate that phones may reject. If the browser cannot verify it, use the Roku remote or PC view. Keep browser security enabled.
+- **Pair** — Enter the eight digits shown on the TV. This code is separate from initial Roku setup and provider sign-in. One phone can control the session. Use Disconnect before closing the page. If you lose the page or pairing locks, disconnect Harbor Cast on Roku and reconnect. Phone access expires after 30 minutes without input.
+- **Navigate** — Choose a service, slide one finger to move, tap to click, or scroll with two fingers. Focus a search field on the TV, type on the phone and tap Send, then Enter. Use desktop sign-in for passwords.
+- **PC** — Choose **Roku TV → Open TV view**. Select a service from the dropdown if the browser view is blank. Move and click the mouse, scroll or type in the active service. Escape goes back. The view shows the shared browser. Roku menus and TV audio stay on the TV. Close the window to keep watching on Roku.
 
 ## 3. Sign in on the PC or TV
 
-**YouTube in 0.6.8** — You can watch signed out. If YouTube stops playing, press Back to return to the launcher and Back again to end the session. On your PC choose **Sign in to streaming services → YouTube → OK**, select **Sign in** on YouTube, then close the popup and reopen Harbor on Roku. Anyone using the paired Roku can use this account. Signing in may help, but we have not verified that it fixes playback. SponsorBlock skips some community-marked segments. YouTube can still show ads.
+**YouTube in 0.6.10** — You can watch signed out. If YouTube stops playing, press Back until you reach the launcher and Back again to end the session. On your PC choose **Sign in to streaming services → YouTube → OK**, select **Sign in** on YouTube, then close the popup and reopen Harbor on Roku. Anyone using the paired Roku can use this account. Signing in may help, but we have not verified that it fixes playback. SponsorBlock skips some community-marked segments. YouTube can still show ads.
 
 ### Before watching
 
@@ -90,9 +99,9 @@ Harbor verifies pinned [Dark Reader](https://github.com/darkreader/darkreader/re
 | Fast Forward | Tab to next control | Next field |
 | Play/Pause | Send Space to the website | Enter |
 | Star | Toggle preview and live video | Toggle symbols |
-| Back | Return to services, then disconnect | Close keyboard |
+| Back | Leave fullscreen, go back a page, return to services, then disconnect | Close keyboard |
 
-The silent preview responds faster. After several seconds, press Star for 720p HLS with sound. The player can lag several seconds. Opening sign-in tools returns to preview. Brave audio may also be audible on the PC. The service websites keep their own layouts. Some custom controls may require pointer mode.
+Selecting a service starts live video with stereo sound automatically. Harbor targets 720p at 30 fps. The TV may lag by several seconds. During interaction, a faster preview briefly covers the buffered video. Star switches to silent preview and back. Harbor lowers its own browser audio on the PC while capturing it for the TV. You may briefly hear PC audio when playback begins or if capture fails.
 
 ## Connection and privacy
 
@@ -112,6 +121,6 @@ The silent preview responds faster. After several seconds, press Star for 720p H
 | No QR found | Show one complete, clear code on the provider’s page. You can also scan the original directly from the TV. |
 | TV stopped after changing DNS | The TV browser requires normal user privileges. Some DNS modes restart Harbor as administrator. Return to normal mode before starting TV. |
 | Site loads but video stays black | The provider may require its native Roku app. Harbor cannot guarantee protected playback. |
-| No sound | Switch from preview with Star. Check that the site player is unmuted. Process audio capture may be unavailable on your configuration. |
+| No sound | If in silent preview, press Star for live playback. Check that the site player is unmuted. Process audio capture may be unavailable on your configuration. |
 
 For testing, use a public website before signing into any accounts. Report the Roku model, OS version and failing step in GitHub issues. Leave out pairing codes, screenshots of logins, URLs containing tokens and personal details.

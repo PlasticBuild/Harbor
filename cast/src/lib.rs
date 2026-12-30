@@ -7,6 +7,8 @@ mod control;
 mod extensions;
 pub use extensions::EXTENSIONS;
 mod media;
+mod remote;
+pub use remote::open_view;
 mod qr;
 mod setup;
 mod tls;
@@ -217,6 +219,7 @@ pub fn serve(
         report(format!("Ready for your paired Roku at {ip}."))
     }
     let mut peer = None;
+    let mut remote = remote::Remote::new();
     let mut test_stops = 0;
     let mut token = String::new();
     let mut capture: Option<media::Capture> = None;
@@ -227,6 +230,7 @@ pub fn serve(
     let mut failed = false;
     let sends = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     while !quit.load(Ordering::Relaxed) && unsafe { GetAsyncKeyState(VK_F9 as i32) } >= 0 {
+        if let Err(e) = remote.tick(root, capture.as_ref()) { report(format!("Could not open TV view. {e}")); }
         if pairing && pin.refresh(pairing_visible()) {
             report(pin.message(ip));
         }
@@ -234,6 +238,7 @@ pub fn serve(
             break;
         }
         if peer.is_some() && last.elapsed() > Duration::from_secs(18) {
+            remote.end();
             capture.take();
             directory.take();
             peer = None;
@@ -242,10 +247,11 @@ pub fn serve(
         }
         if capture.as_mut().is_some_and(|c| !c.alive()) {
             failed = true;
+            remote.end();
             capture.take();
         }
         let Some(mut r) = server
-            .recv_timeout(Duration::from_millis(60))
+            .recv_timeout(Duration::from_millis(if remote.viewing() { 4 } else { 60 }))
             .map_err(|e| e.to_string())?
         else {
             continue;
@@ -257,6 +263,10 @@ pub fn serve(
             .headers()
             .iter()
             .any(|h| h.field.equiv("Host") && h.value.as_str() == format!("{ip}:8796"));
+        if valid_host && matches!(r.url(), "/" | "/remote" | "/pair-phone" | "/control") {
+            remote.phone(r, addr, ip, capture.as_ref());
+            continue;
+        }
         if !valid_host || r.headers().iter().any(|h| h.field.equiv("Origin")) {
             response(r, 403, "Denied");
             continue;
@@ -298,6 +308,7 @@ pub fn serve(
             }
         }
         if accepted {
+            remote.end();
             report(format!("Connected to Roku at {addr}. Starting Brave…"));
             token = secret();
             peer = Some(addr);
@@ -329,8 +340,9 @@ pub fn serve(
                 }
                 last = Instant::now();
             } else if let Some(c) = &capture {
-                let _ = c.commands.try_send("home".into());
+                let _ = c.commands.try_send(("home".into(), None));
             }
+            if capture.is_some() {remote.begin()}
             continue;
         }
         if peer != Some(addr) {
@@ -342,6 +354,7 @@ pub fn serve(
             continue;
         };
         if post && path == "stop" {
+            remote.end();
             response(r, 200, "Stopped");
             report(format!("Ready for your paired Roku at {ip}."));
             capture.take();
@@ -365,13 +378,13 @@ pub fn serve(
             continue;
         };
         let dir = directory.as_ref().unwrap();
-        if path == "state" && r.method() == &Method::Get {
+        if matches!(path, "state" | "sync") && r.method() == &Method::Get {
             last = Instant::now();
             let state = if fs::read_to_string(dir.path().join("live.m3u8"))
                 .unwrap_or_default()
                 .matches("#EXTINF")
                 .count()
-                >= 5
+                >= 3
             {
                 "live"
             } else if !cap.frames.lock().unwrap().is_empty() {
@@ -379,7 +392,20 @@ pub fn serve(
             } else {
                 "starting"
             };
-            response(r, 200, state);
+            if path == "sync" {
+                response(r, 200, &remote.sync(state, cap.audio_failed.load(Ordering::Relaxed)));
+            } else {
+                response(r, 200, state);
+            }
+            continue;
+        }
+        if path == "phone.png" && matches!(r.method(), Method::Get | Method::Head) {
+            if let Some(png) = qr::phone(ip) {
+                let _ = r.respond(Response::from_data(png)
+                    .with_header(Header::from_bytes("Content-Type", "image/png").unwrap()));
+            } else {
+                response(r, 500, "Use the displayed address")
+            }
             continue;
         }
         if path == "qr.png" && matches!(r.method(), Method::Get | Method::Head) {
@@ -395,8 +421,8 @@ pub fn serve(
             }
             continue;
         }
-        if post && (path == "press" || path == "field" || path == "qr") {
-            let mut b = [if path == "qr" { 1u8 } else { 0u8 }];
+        if post && matches!(path, "press" | "field" | "qr" | "back") {
+            let mut b = [match path { "qr" => 1u8, "back" => 2, _ => 0 }];
             if path == "press"
                 && (r.body_length() != Some(1)
                     || r.as_reader().read_exact(&mut b).is_err()
@@ -418,7 +444,7 @@ pub fn serve(
         }
         if post {
             if let Some(k) = path.strip_prefix("key/") {
-                if control::allowed(k) && cap.commands.try_send(k.to_string()).is_ok() {
+                if control::allowed(k) && cap.commands.try_send((k.to_string(), None)).is_ok() {
                     response(r, 200, "OK")
                 } else {
                     response(r, 400, "Rejected")

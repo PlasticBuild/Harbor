@@ -21,6 +21,16 @@ fn render(grey: &[u8], width: usize, height: usize) -> Option<Vec<u8>> {
         return None;
     }
     let n = code.size as usize;
+    raster(n, |i| code.cell_bitmap[i / 8] & (1 << (i % 8)) != 0)
+}
+
+pub fn phone(ip: std::net::Ipv4Addr) -> Option<Vec<u8>> {
+    let code = qrcode::QrCode::new(format!("https://{ip}:8796/")).ok()?;
+    let n = code.width();
+    raster(n, |i| code[(i % n, i / n)] == qrcode::Color::Dark)
+}
+
+fn raster(n: usize, dark: impl Fn(usize) -> bool) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, 512, 512);
     encoder.set_color(png::ColorType::Grayscale);
@@ -30,7 +40,7 @@ fn render(grey: &[u8], width: usize, height: usize) -> Option<Vec<u8>> {
     let step = 512 / (n + 8);
     let pad = (512 - n * step) / 2;
     for i in 0..n * n {
-        if code.cell_bitmap[i / 8] & (1 << (i % 8)) != 0 {
+        if dark(i) {
             let x = pad + (i % n) * step;
             for y in 0..step {
                 let p = (pad + (i / n) * step + y) * 512 + x;
@@ -45,6 +55,13 @@ fn render(grey: &[u8], width: usize, height: usize) -> Option<Vec<u8>> {
 
 #[test]
 fn synthetic_pattern() {
+    let image = phone(std::net::Ipv4Addr::new(192,168,1,123)).unwrap();
+    let mut reader = png::Decoder::new(&image[..]).read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size()];
+    reader.next_frame(&mut pixels).unwrap();
+    let mut detector = quircs::Quirc::default();
+    let mark = detector.identify(512,512,&pixels).next().unwrap().unwrap();
+    assert_eq!(mark.decode().unwrap().payload,b"https://192.168.1.123:8796/");
     let code = qrcode::QrCode::new(b"Harbor local QR display check").unwrap();
     let n = code.width();
     let w = (n + 8) * 6;

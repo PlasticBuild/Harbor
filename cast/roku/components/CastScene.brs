@@ -4,6 +4,12 @@ sub init()
         m[id]=m.top.findNode(id)
     end for
     m.refresh.observeField("fire","frame")
+    m.feedback=m.top.findNode("feedback")
+    m.feedback.observeField("fire","endFeedback")
+    m.fast=false
+    m.wantLive=false
+    m.backDown=false
+    m.top.backExitsScene=true
     m.fade.observeField("fire","hideGuide")
     m.watchdog.observeField("fire","videoTimeout")
     m.player.observeField("state","videoChanged")
@@ -20,6 +26,7 @@ sub init()
     m.x=640
     m.y=360
     m.forcePair=false
+    m.backClock=CreateObject("roTimespan")
     m.choice=0
     m.scan=m.top.findNode("scan")
     m.qrImage=m.top.findNode("qrImage")
@@ -27,7 +34,7 @@ sub init()
     m.qrImage.observeField("loadStatus","qrLoaded")
     m.qrTimer.observeField("fire","closeScan")
     buildKeyboard()
-    for each node in [m.front,m.spare,m.player,m.qrImage]
+    for each node in [m.front,m.spare,m.player,m.qrImage,m.top.findNode("phoneQR")]
         agent=CreateObject("roHttpAgent")
         agent.setCertificatesFile("pkg:/harbor-ca.pem")
         node.setHttpAgent(agent)
@@ -79,10 +86,12 @@ end sub
 
 sub launcher()
     m.mode="tiles"
+    m.wantLive=false
+    m.top.setFocus(true)
     stopDisplay()
     m.welcome.visible=false
     m.launcher.visible=true
-    m.top.findNode("pc").text="PC   /   "+m.ip
+    if m.top.findNode("phoneQR").uri="" then m.top.findNode("pc").text="PC   /   "+m.ip
     drawTiles()
 end sub
 
@@ -133,6 +142,7 @@ sub answer()
 end sub
 
 sub connect(text as string)
+    m.top.backExitsScene=false
     m.forcePair=false
     m.mode="pairing"
     m.status.text="Contacting "+m.ip+" ..."
@@ -155,6 +165,10 @@ sub reply()
         return
     end if
     if m.mode="closing" then return
+    if data.state="apps"
+        launcher()
+        return
+    end if
     if m.mode="pairing"
         m.saved.write("ip",m.ip)
         m.saved.flush()
@@ -162,14 +176,45 @@ sub reply()
     end if
     m.base=data.base
     m.ready=(data.state="live")
+    if data.phone<>invalid
+        qr=m.top.findNode("phoneQR")
+        if qr.uri<>m.base+"phone.png" then qr.uri=m.base+"phone.png"
+        m.top.findNode("pc").text="Scan for phone remote"
+        m.top.findNode("phone").text="Phone remote    https://"+m.ip+":8796     /     "+data.phone
+        if data.eventName="apps"
+            launcher()
+            return
+        else if left(data.eventName,4)="site"
+            m.choice=int(val(mid(data.eventName,5)))
+            enterService()
+        end if
+        if data.position<>"-" and (m.mode="watch" or m.mode="preview")
+            coords=data.position.split("/")
+            if coords.count()=2
+                m.x=int(val(coords[0]))
+                m.y=int(val(coords[1]))
+                m.dot.translation=[m.x-9,m.y-9]
+                m.dot.visible=true
+            end if
+            feedback()
+        end if
+        if data.audioFailed="true" and m.mode="watch"
+            m.guide.text="TV audio capture unavailable. Check Harbor on the PC."
+            m.bar.visible=true
+        end if
+    end if
     if data.state="starting"
         m.status.text="Starting your TV session ..."
     else if m.mode="paired"
         launcher()
+    else if m.mode="preview" and m.ready and m.wantLive and not m.keyboard.visible and not m.scan.visible and not m.waitField
+        watch()
     end if
 end sub
 
 sub stopDisplay()
+    m.fast=false
+    m.feedback.control="stop"
     closeScan()
     m.keyboard.visible=false
     m.waitField=false
@@ -190,9 +235,12 @@ end sub
 
 sub resetHome(msg as string)
     m.mode="home"
+    m.top.backExitsScene=true
     stopDisplay()
     if m.worker<>invalid then m.worker.unobserveField("reply")
     m.worker=invalid
+    m.top.findNode("phoneQR").uri=""
+    m.top.findNode("phone").text=""
     m.base=""
     m.pointer=false
     m.welcome.visible=true
@@ -205,7 +253,9 @@ sub showGuide()
     if m.pointer then modeName="Mouse"
     m.dot.visible=m.pointer
     m.dot.translation=[m.x-9,m.y-9]
-    m.guide.text=modeName+"    *  Switch view    Replay  Mouse / keys    FF  Tab    REW  Sign in    Play  Space    Back  Apps"
+    view="*  Silent preview"
+    if m.mode="preview" then view="*  Live audio"
+    m.guide.text=modeName+"    "+view+"    Replay  Mouse / keys    FF  Tab    REW  Sign in    Back  Previous"
     m.bar.visible=true
     m.fade.control="stop"
     m.fade.control="start"
@@ -213,6 +263,14 @@ end sub
 
 sub hideGuide()
     m.bar.visible=false
+end sub
+
+sub enterService()
+    m.x=640
+    m.y=360
+    m.pointer=false
+    showPreview()
+    watch()
 end sub
 
 sub showPreview()
@@ -223,8 +281,34 @@ sub showPreview()
     showGuide()
 end sub
 
+sub feedback()
+    if m.mode<>"watch" then return
+    if not m.fast
+        m.fast=true
+        m.refresh.control="start"
+        frame()
+    end if
+    m.feedback.control="stop"
+    m.feedback.control="start"
+end sub
+
+sub endFeedback()
+    if not m.fast then return
+    if m.keyboard.visible
+        m.feedback.control="start"
+        return
+    end if
+    m.fast=false
+    m.dot.visible=m.pointer
+    m.refresh.control="stop"
+    m.front.visible=false
+    m.spare.visible=false
+    m.front.uri=""
+    m.spare.uri=""
+end sub
+
 sub frame()
-    if m.mode<>"preview" then return
+    if m.mode<>"preview" and not m.fast then return
     if m.spare.loadStatus="loading" then return
     if m.spare.loadStatus="ready" and m.spare.uri<>""
         m.spare.visible=true
@@ -239,10 +323,12 @@ end sub
 
 sub watch()
     if not m.ready
+        m.wantLive=true
         showGuide()
-        m.guide.text="Live video is warming up. Press * again in a few seconds."
+        m.guide.text="Starting live video and sound..."
         return
     end if
+    m.wantLive=false
     stopDisplay()
     m.mode="watch"
     content=CreateObject("roSGNode","ContentNode")
@@ -256,6 +342,7 @@ sub watch()
     m.player.control="play"
     m.watchdog.control="start"
     m.top.setFocus(true)
+    feedback()
     showGuide()
 end sub
 
@@ -275,6 +362,15 @@ sub videoTimeout()
 end sub
 
 function onKeyEvent(key as string,press as boolean) as boolean
+    if key="back"
+        if not press
+            m.backDown=false
+            return true
+        end if
+        if m.backDown and m.backClock.totalMilliseconds()<450 then return true
+        m.backClock.mark()
+        m.backDown=true
+    end if
     if not press then return false
     if m.mode="home"
         if key="replay"
@@ -304,7 +400,8 @@ function onKeyEvent(key as string,press as boolean) as boolean
     end if
     if m.keyboard.visible then return keyboardKey(key)
     if key="rewind" and (m.mode="preview" or m.mode="watch")
-        if m.mode="watch" then showPreview()
+        m.wantLive=false
+        feedback()
         dlg=CreateObject("roSGNode","Dialog")
         dlg.title="Sign in or type"
         dlg.message="Select a field before typing. For phone approval, open the service’s own QR sign-in page first."
@@ -315,8 +412,8 @@ function onKeyEvent(key as string,press as boolean) as boolean
         return true
     end if
     if key="back" and (m.mode="watch" or m.mode="preview")
-        m.worker.action="key/home"
-        launcher()
+        m.worker.action="back"
+        feedback()
         return true
     end if
     if key="back"
@@ -330,10 +427,7 @@ function onKeyEvent(key as string,press as boolean) as boolean
     if m.mode="tiles"
         if key="OK" or key="ok"
             m.worker.action="key/site/"+m.choice.toStr()
-            m.x=640
-            m.y=360
-            m.pointer=false
-            showPreview()
+            enterService()
         else
             m.choice=tileChoice(m.choice,key)
             drawTiles()
@@ -365,7 +459,10 @@ function onKeyEvent(key as string,press as boolean) as boolean
             if cmd<>"click" then cmd="pointer"
             cmd=cmd+"/"+m.x.toStr()+"/"+m.y.toStr()
         end if
-        if cmd<>"" then m.worker.action="key/"+cmd
+        if cmd<>""
+            m.worker.action="key/"+cmd
+            feedback()
+        end if
     end if
     return true
 end function

@@ -10,7 +10,7 @@ use harbor_cast::DesktopPage;
 #[path = "roku.rs"]
 mod roku;
 pub unsafe fn periodic(h: HWND) {
-    if running() && status().starts_with("Ready for your paired") {
+    if !DESKTOP_OPEN.load(Relaxed) && running() && status().starts_with("Ready for your paired") {
         roku::launch(h, false)
     }
 }
@@ -205,44 +205,51 @@ unsafe fn desktop(h: HWND, page: DesktopPage) {
         );
         return;
     }
-    let ready = || {
-        !CONFIGURING.load(Relaxed)
-            && !DESKTOP_OPEN.load(Relaxed)
-            && !roku::busy()
-            && (!running()
-                || status().starts_with("Ready for your paired")
-                || status().contains("Pairing code"))
-    };
-    if !ready() {
+    if CONFIGURING.load(Relaxed) {
         MessageBoxW(
             h,
-            w!("Finish TV setup or disconnect the Roku session first."),
+            w!("Harbor is updating a TV extension. Try again when it finishes."),
             w!("Harbor"),
             MB_OK,
         );
         return;
     }
-    let (title, prompt) = match page {
+    let (title, mut prompt) = match page {
         DesktopPage::Service(site) if harbor_cast::SERVICES[site] == "YouTube" => ("Sign in to YouTube", "If videos keep stopping, try signing in. Choose OK, then Sign in on YouTube. Close the window when done. You can also cancel and watch signed out.\n\nHarbor uses a separate TV profile. Everyone using your paired Roku can access this account. First use downloads the TV runtime (264 MB).".into()),
         DesktopPage::Service(site) => ("Sign in on this PC",format!("Open {} in Harbor’s TV profile?\n\nAnyone using your paired Roku can use this account. Close the popup after signing in. First use downloads the verified TV runtime (264 MB).",harbor_cast::SERVICES[site])),
         DesktopPage::Store => ("Add to Harbor","The Chrome Web Store opens in Harbor’s separate TV profile. Choose Add to Brave or Add to Chrome and review permissions. Extensions can access signed-in pages. Avoid installing duplicate copies of the built-in options.\n\nClose the store to resume TV access. First use downloads the TV runtime (264 MB).".into()),
         DesktopPage::Manage => ("Manage TV extensions","Manage extensions installed from the store in Harbor’s TV profile. Use the dashboard for Dark Reader and SponsorBlock. Close the window to resume TV access.".into()),
     };
+    if running() {
+        prompt.push_str("\n\nHarbor will disconnect any active Roku session before opening this window. Close the window to resume TV access.");
+    }
     if MessageBoxW(
         h,
         wide(&prompt).as_ptr(),
         wide(title).as_ptr(),
         MB_OKCANCEL | MB_ICONINFORMATION,
     ) != IDOK
-        || !ready()
+        || CONFIGURING.load(Relaxed)
+        || DESKTOP_OPEN.swap(true, Relaxed)
     {
         return;
     }
-    DESKTOP_OPEN.store(true, Relaxed);
-    shutdown();
-    *STATUS.lock().unwrap() = "Opening Harbor’s TV profile…".into();
+    let host = HOST.lock().unwrap().take();
+    if let Some(host) = &host {
+        host.stop.store(true, Relaxed);
+    }
+    *STATUS.lock().unwrap() = "Preparing the desktop window…".into();
     let window = h as usize;
     thread::spawn(move || {
+        // The host must release the shared browser profile before a sign-in window opens.
+        if let Some(host) = host {
+            if host.worker.join().is_err() {
+                *STATUS.lock().unwrap() = "TV window error. Harbor could not close the previous TV session. Restart Harbor and try again.".into();
+                PostMessageW(window as HWND, READY_MSG, 3, 0);
+                return;
+            }
+        }
+        *STATUS.lock().unwrap() = "Opening Harbor’s TV profile…".into();
         let result = harbor_cast::desktop_window(&root(), page, |line| {
             *STATUS.lock().unwrap() = line;
         });
@@ -364,6 +371,7 @@ pub unsafe fn menu(h: HWND) -> bool {
     let services = services();
     AppendMenuW(m, MF_POPUP, services as usize, w!("Sign in on this PC"));
     AppendMenuW(m, MF_STRING, 8, w!("Find Roku / install or update"));
+    AppendMenuW(m, MF_STRING, 12, w!("Open TV view"));
     if roku::saved() {
         AppendMenuW(m, MF_STRING, 9, w!("Disable automatic Roku updates…"));
     }
@@ -393,6 +401,11 @@ pub unsafe fn menu(h: HWND) -> bool {
                 roku::launch(h, true)
             } else {
                 start(h, true)
+            }
+        }
+        12 => {
+            if !harbor_cast::open_view() {
+                MessageBoxW(h,w!("Open Harbor Cast on your Roku and connect first. The TV view follows that session."),w!("Harbor TV view"),MB_OK);
             }
         }
         9 => roku::forget(h),

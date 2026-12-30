@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Harbor • TV remote</title>
+<style>
+*{box-sizing:border-box}body{background:#0b1520;color:#f5faff;font:16px system-ui;margin:0;color-scheme:dark}
+main{margin:auto;max-width:540px;padding:16px 18px 32px}.pc main{max-width: min(1240px,150vh)}
+header,.row{display:flex;align-items:center;gap:9px;margin-bottom:12px}header{font-size:23px;font-weight:700}
+b{color:#79efd5}small,p,#status{color:#b5cbd7;font-size:14px}small{margin-left:auto;font-weight:500}
+button,input,select{min-width:0;font:inherit;color:inherit;background:#23384c;padding:12px;border:0;border-radius:13px;flex:1;cursor:pointer;touch-action:manipulation}
+input{background:#101f2e;border:1px solid #45617a;cursor:text}button:active,.accent{background:#77e6cf;color:#082021;font-weight:600}
+[hidden]{display:none!important}#pair{margin-top:12vh}#pin{font-size:25px;letter-spacing:4px;width:100%;text-align:center;margin:10px 0 18px}
+#pad,#screen{width:100%;border-radius:18px;background:#152a3d;touch-action:none;user-select:none;margin:0 0 12px}
+#pad{display:grid;place-content:center;height:clamp(180px,36dvh,420px);text-align:center;background:radial-gradient(#335067 1px,transparent 1px) 0 0/17px 17px,#142637}
+#pad span{background:#142637;padding:10px;color:#acc2d2;line-height:1.8}
+#screen{display:block;aspect-ratio:16/9;cursor:crosshair}#text,select{flex:3}#status{min-height:22px;color:#ffda94}#unlink{flex:0;font-size:14px}
+.pc #pad,.pc #unlink,.pc #arrows{display:none}
+</style>
+<main>
+<header><b>▂▅▇</b> Harbor <small id="label">Phone remote</small><button hidden id="unlink">Disconnect</button></header>
+<section id="pair"><h2>Connect to your TV</h2><label for="pin">Enter the eight digits on the Harbor Cast service screen.</label>
+<input id="pin" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="00000000"><div class="row"><button class="accent" id="connect">Connect</button></div></section>
+<section id="remote" hidden>
+<div class="row"><select aria-label="Open streaming service" id="apps"><option value="">Open service…</option></select><button data-key="back">Back</button><button data-key="home">Apps</button><button data-key="play">Play / II</button></div>
+<img hidden draggable="false" alt="Choose a service to start" id="screen">
+<div id="pad"><span>Slide to move · Tap to click<br>Scroll with two fingers</span></div>
+<div class="row" id="arrows"><button data-key="left">←</button><button data-key="up">↑</button><button data-key="ok" class="accent">OK</button><button data-key="down">↓</button><button data-key="right">→</button></div>
+<div class="row"><input aria-label="Send text to TV" id="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Type a search"><button id="send" class="accent">Send</button><button data-key="backspace">⌫</button><button data-key="ok">Enter</button></div>
+<p>Click a text field on the TV first. For passwords use Sign in on this PC in Harbor.</p></section>
+<div role="status" id="status"></div></main>
+<script>
+const $=id=>document.getElementById(id),pc=location.hostname==='127.0.0.1',screenImg=$('screen'),pad=$('pad');
+let token=pc?location.hash.slice(1):'',queue=Promise.resolve(),x=640,y=360,moving=false,pending='',frameUrl='';
+history.replaceState(null,'','/');
+__SERVICES__.forEach((name,i)=>$('apps').add(new Option(name,i)));
+function show(){
+ $('pair').hidden=!!token;$('remote').hidden=!token;$('unlink').hidden=!token;$('text').value='';$('pin').value='';
+ $('label').textContent=pc?'TV view':token?'Connected':'Phone remote';
+}
+async function post(path,body,key){
+ const r=await fetch('/'+path,{method:'POST',cache:'no-store',credentials:'omit',headers:key?{'X-Harbor':key}:{},body});
+ if(r.status===401){token='';show()}
+ if(!r.ok)throw Error(await r.text());
+ return r;
+}
+function error(e){$('status').textContent=e.message}
+function send(cmd){
+ const key=token;
+ queue=queue.then(async()=>{
+  if(!key||key!==token)return;
+  await post('control',cmd,key);$('status').textContent='';
+  if(cmd==='disconnect'){token='';show()}
+ }).catch(error);
+ return queue;
+}
+$('connect').onclick=async()=>{
+ if(!/^\d{8}$/.test($('pin').value))return error(Error('Enter all eight digits.'));
+ $('connect').disabled=true;
+ try{token=await(await post('pair-phone',$('pin').value)).text();$('status').textContent='';show()}catch(e){error(e)}
+ finally{$('connect').disabled=false}
+};
+$('pin').onkeydown=e=>{if(e.key==='Enter')$('connect').click()};
+$('unlink').onclick=()=>send('disconnect');
+$('apps').onchange=e=>{if(e.target.value!=='')send('site/'+e.target.value);e.target.selectedIndex=0;e.target.blur()};
+document.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>{send(b.dataset.key);b.blur()});
+$('send').onclick=()=>{const t=$('text');if(!t.value)return;if(new TextEncoder().encode(t.value).length>1000)return error(Error('Send a shorter message.'));send('text/'+t.value);t.value='';t.focus()};
+$('text').onkeydown=e=>{if(!e.isComposing&&e.key==='Enter')$('send').click()};
+function point(a,b,click=false){
+ x=Math.max(0,Math.min(1279,a));y=Math.max(0,Math.min(719,b));const coords=Math.round(x)+'/'+Math.round(y);
+ if(click){pending='';send('click/'+coords);return}
+ pending='pointer/'+coords;
+ if(!moving)flush();
+}
+async function flush(){
+ moving=true;
+ while(pending){const cmd=pending;pending='';await Promise.all([send(cmd),new Promise(r=>setTimeout(r,32))])}
+ moving=false;
+}
+function scroll(d){send('scroll/'+Math.max(-900,Math.min(900,Math.round(d))))}
+let a,b,tap,travel;
+pad.ontouchstart=e=>{e.preventDefault();tap=e.touches.length===1;travel=0;a=e.touches[0].clientX;b=e.touches[0].clientY};
+pad.ontouchmove=e=>{
+ e.preventDefault();const t=e.touches[0],dx=t.clientX-a,dy=t.clientY-b;a=t.clientX;b=t.clientY;travel+=Math.hypot(dx,dy);
+ if(e.touches.length===2)scroll(-dy*3);else if(e.touches.length===1)point(x+dx*2.4,y+dy*2.4)
+};
+pad.ontouchend=e=>{e.preventDefault();if(tap&&travel<9)point(x,y,true);tap=false;if(e.touches.length){a=e.touches[0].clientX;b=e.touches[0].clientY}};
+async function frame(){
+ try{
+  const r=await post('frame','',token),blob=await r.blob();
+  if(blob.size){const old=frameUrl;frameUrl=URL.createObjectURL(blob);screenImg.src=frameUrl;if(old)URL.revokeObjectURL(old)}
+  setTimeout(frame,document.hidden?400:28)
+ }catch(e){error(Error('TV view disconnected. Reopen it in Harbor.'))}
+}
+show();
+if(pc&&token){
+ document.body.className='pc';screenImg.hidden=false;frame();
+ screenImg.onpointermove=screenImg.onclick=e=>{const r=screenImg.getBoundingClientRect();point((e.clientX-r.left)*1280/r.width,(e.clientY-r.top)*720/r.height,e.type==='click')};
+ screenImg.onwheel=e=>{e.preventDefault();scroll(e.deltaY)};
+ document.onkeydown=e=>{
+  if(e.target.closest('input,select,button')||e.ctrlKey||e.altKey||e.metaKey||e.isComposing)return;
+  const k=({ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',Enter:'ok',Tab:'tab',Backspace:'backspace',Escape:'back',MediaPlayPause:'play'})[e.key];
+  if(k||e.key.length===1){e.preventDefault();send(k||'text/'+e.key)}
+ };
+}
+</script></html>

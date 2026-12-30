@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<component name="CastScene" extends="Scene" backExitsScene="true">
+<component name="CastScene" extends="Scene" backExitsScene="false">
   <script type="text/brightscript" uri="pkg:/components/CastScene.brs"/>
   <script type="text/brightscript" uri="pkg:/components/Controls.brs"/>
   <script type="text/brightscript" uri="pkg:/components/Keyboard.brs"/>
@@ -18,15 +18,17 @@
       <Label id="status" translation="[115,510]" width="1050" height="42" text="OK    Pair with Windows" font="font:MediumBoldSystemFont" color="0x76e6ccff"/>
       <Label translation="[85,616]" text="Replay pairs again. Back ends the session. F9 on your PC closes the host." font="font:SmallSystemFont" color="0xa1b5c6ff"/>
     </Group>
+    <Video id="player" width="1280" height="720" visible="false" enableUI="false"/>
     <Poster id="front" width="1280" height="720" loadDisplayMode="scaleToFit" visible="false"/>
     <Poster id="spare" width="1280" height="720" loadDisplayMode="scaleToFit" visible="false"/>
-    <Video id="player" width="1280" height="720" visible="false" enableUI="false"/>
     <Group id="launcher" visible="false">
       <Label translation="[76,52]" text="Harbor Cast" color="0x78efcfff" font="font:LargeBoldSystemFont"/>
-      <Label translation="[760,64]" width="435" horizAlign="right" id="pc" color="0xaec6d6ff" font="font:SmallSystemFont"/>
+      <Poster id="phoneQR" translation="[1052,27]" width="148" height="148" loadDisplayMode="scaleToFit"/>
+      <Label translation="[565,62]" width="462" horizAlign="right" id="pc" color="0xaec6d6ff" font="font:SmallSystemFont"/>
       <Label translation="[76,121]" text="Choose a streaming service" font="font:MediumSystemFont"/>
       <Group id="tiles" translation="[76,189]"/>
-      <Label translation="[76,624]" text="Arrows   Browse          OK   Open service          Back   Disconnect" color="0xaec6d6ff" font="font:SmallSystemFont"/>
+      <Label id="phone" translation="[76,641]" color="0x70e1dcff" font="font:SmallSystemFont"/>
+      <Label translation="[76,600]" text="Arrows   Browse          OK   Open service          Back   Disconnect" color="0xaec6d6ff" font="font:SmallSystemFont"/>
     </Group>
     <Group id="pointerMark" visible="false">
       <Rectangle width="18" height="18" color="0x09232fff"/>
@@ -49,7 +51,8 @@
       <Label id="scanHint" translation="[45,636]" width="1190" font="font:SmallSystemFont" horizAlign="center"/>
     </Group>
     <Timer id="qrTimer" duration="45" repeat="false"/>
-    <Timer id="refresh" duration="0.28" repeat="true"/>
+    <Timer id="refresh" duration="0.08" repeat="true"/>
+    <Timer id="feedback" duration="1.9" repeat="false"/>
     <Timer id="fade" duration="4" repeat="false"/>
     <Timer id="watchdog" duration="18" repeat="false"/>
   </children>

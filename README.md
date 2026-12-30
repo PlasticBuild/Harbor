@@ -2,11 +2,13 @@
 
 Use your Roku remote to browse streaming websites in a dedicated background Brave process running on your Windows PC. Harbor Cast shows that browser on your TV and sends your remote input back to the PC. Your regular desktop stays out of the stream.
 
-**[Download Harbor for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.8/Harbor.exe)** · [Quick start PDF](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.8/Harbor-Quick-Start.pdf) · [Release notes and SHA-256](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.8) · [TV setup and remote guide](TV-GUIDE.md)
+**[Download Harbor for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.10/Harbor.exe)** · [Release notes and SHA-256](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.10) · [TV setup and remote guide](TV-GUIDE.md)
 
-> **Stable 0.6.8** includes Harbor Cast 0.4.2. Local browser streaming and simulated Roku installation have been tested. Physical Roku playback and commercial streaming accounts are unverified. A service may reject sign-in, show black video or play ads. Harbor does not bypass DRM or remove ads embedded in video.
+> **Stable 0.6.10** includes Harbor Cast 0.4.3. Local browser streaming and simulated Roku installation have been tested. Physical Roku playback and commercial streaming accounts are unverified. A service may reject sign-in, show black video or play ads. Harbor does not bypass DRM or remove ads embedded in video.
 
-> **Harbor 0.6.8** adds **Verify on Roku** and **Open on Roku**, refreshes expired pairing codes and offers to update recognized older Windows copies in place. In a signed-out emulator test, SponsorBlock skipped a marked segment but YouTube playback stopped near the first minute. A pre-roll ad also appeared. Signed-in playback remains unverified.
+> **Updating Roku** — Leave the paired Roku on Home with Developer Mode enabled. Harbor checks for channel updates when the TV host starts and every 15 minutes while paired and idle. For a manual update choose **Roku TV → Find Roku / install or update**.
+
+Scan the QR code on the service screen and enter the TV code to use the phone trackpad and keyboard. If your phone cannot verify the local certificate, use the Roku remote or **Roku TV → Open TV view** on the PC. Live playback targets 720p at 30 fps. In a signed-out emulator test, SponsorBlock skipped a marked segment but YouTube playback stopped near the first minute. A pre-roll ad also appeared. Signed-in playback remains unverified.
 
 ## Get the TV running
 
@@ -41,7 +43,7 @@ Choose from 16 website shortcuts, including Hulu, Netflix, Disney+, Prime Video 
 | Switch to a pointer | **Replay** |
 | Type or enlarge a sign-in QR code offered by the site | **Rewind** |
 | Switch between silent preview and video with sound | **Star** |
-| Return to the launcher, then disconnect | **Back** |
+| Leave fullscreen, go back through pages, then return to services and disconnect | **Back** |
 
 Anyone controlling the paired Roku can use sites signed in to that browser profile. Pair only on a trusted network. See [controls, sign-in and privacy](TV-GUIDE.md#4-remote-controls).
 

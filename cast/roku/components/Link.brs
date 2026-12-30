@@ -69,10 +69,19 @@ sub connectPC()
     clock=CreateObject("roTimespan")
     clock.mark()
     first=true
+    interval=500
+    legacy=false
     while true
-        if first or clock.totalMilliseconds()>=1200
+        if first or clock.totalMilliseconds()>=interval
             first=false
-            state=transfer(base+"state",false)
+            state=""
+            if not legacy then state=transfer(base+"sync",false)
+            if state=""
+                legacy=true
+                state=transfer(base+"state",false)
+            end if
+            parts=state.split("|")
+            if parts.count()=6 then state=parts[0]
             clock.mark()
             if state="error"
                 m.top.reply={state:"error",msg:"Close the PC sign-in popup and check Harbor. OK retries."}
@@ -86,10 +95,19 @@ sub connectPC()
                 end if
             else
                 failures=0
-                m.top.reply={state:state,base:base}
+                msgData={state:state,base:base}
+                if parts.count()=6
+                    msgData.phone=parts[1]
+                    msgData.eventName=parts[3]
+                    msgData.position=parts[4]
+                    msgData.audioFailed=parts[5]
+                    interval=500
+                    if parts[2]="yes" then interval=100
+                end if
+                m.top.reply=msgData
             end if
         end if
-        ev=wait(150,port)
+        ev=wait(60,port)
         if type(ev)="roSGNodeEvent"
             action=ev.getData()
             if left(action,6)="press:"
@@ -98,6 +116,12 @@ sub connectPC()
                 m.top.typing=transfer(base+"qr",true)
             else if action="field"
                 m.top.typing=transfer(base+"field",true)
+            else if action="back"
+                result=transfer(base+"back",true)
+                if result="apps" or result="" or result="blocked"
+                    if result<>"apps" then transfer(base+"key/home",true)
+                    m.top.reply={state:"apps",base:base}
+                end if
             else
                 result=transfer(base+action,true)
             end if

@@ -117,6 +117,7 @@ pub struct Browser {
     session: String,
     id: u64,
     point: (i32, i32),
+    floor: Option<i64>,
 }
 impl Drop for Browser {
     fn drop(&mut self) {
@@ -166,6 +167,7 @@ impl Browser {
             session: String::new(),
             id: 0,
             point: (640, 360),
+            floor: None,
         };
         let url = rx
             .recv_timeout(Duration::from_secs(12))
@@ -262,6 +264,31 @@ impl Browser {
         self.call("Page.navigate", json!({"url":url}))?;
         Ok(())
     }
+    fn back(&mut self) -> Result<&'static str, String> {
+        if self.call("Runtime.evaluate", json!({"expression":"!!document.fullscreenElement","returnByValue":true}))?["result"]["value"] == true {
+            self.input("escape")?;
+            return Ok("page");
+        }
+        let history = self.call("Page.getNavigationHistory", json!({}))?;
+        let index = history["currentIndex"].as_u64().ok_or("No history")? as usize;
+        if let Some(i) = index.checked_sub(1) {
+            let previous = &history["entries"][i];
+            if previous["id"].as_i64() != self.floor && previous["url"].as_str().is_some_and(|s| s.starts_with("https://")) {
+                self.call("Page.navigateToHistoryEntry", json!({"entryId":previous["id"]}))?;
+                return Ok("page");
+            }
+        }
+        self.navigate("about:blank")?;
+        Ok("apps")
+    }
+    fn audio_processes(&mut self) -> Result<Vec<u32>, String> {
+        let session = std::mem::take(&mut self.session);
+        let info = self.call("SystemInfo.getProcessInfo", json!({}));
+        self.session = session;
+        Ok(info?["processInfo"].as_array().ok_or("Missing browser processes")?
+            .iter().filter_map(|p| u32::try_from(p["id"].as_u64()?).ok())
+            .filter(|id| *id != 0).collect())
+    }
     fn frame(&mut self) -> Result<Vec<u8>, String> {
         let v = self.call(
             "Page.captureScreenshot",
@@ -282,12 +309,26 @@ impl Browser {
                 return Ok(());
             }
         }
+        if let Some(text) = k.strip_prefix("text/") {
+            if self.field(false,false).is_none() {return Err("Select a secure field".into())}
+            self.call("Input.insertText", json!({"text":text}))?;
+            return Ok(())
+        }
+        if let Some(v) = k.strip_prefix("scroll/") {
+            let dy = v.parse::<i32>().map_err(|_|"Bad scroll")?.clamp(-900,900);
+            let (x,y) = self.point;
+            self.call("Input.dispatchMouseEvent",json!({"type":"mouseWheel","x":x,"y":y,"deltaX":0,"deltaY":dy}))?;
+            return Ok(())
+        }
         if k == "home" {
             return self.navigate("about:blank");
         }
         if let Some(site) = k.strip_prefix("site/") {
             let i = site.parse::<usize>().map_err(|_| "Bad site")?;
             self.call("Page.bringToFront", json!({}))?;
+            let history = self.call("Page.getNavigationHistory", json!({}))?;
+            let index = history["currentIndex"].as_u64().ok_or("No history")? as usize;
+            self.floor = history["entries"][index]["id"].as_i64();
             return self.navigate(SITES.get(i).ok_or("Unknown site")?);
         }
         if let Some(coords) = k
@@ -366,16 +407,29 @@ impl Browser {
     }
     pub fn drive(
         mut self,
-        rx: mpsc::Receiver<String>,
+        rx: mpsc::Receiver<(String, Option<mpsc::Sender<bool>>)>,
         keys: mpsc::Receiver<(u8, mpsc::Sender<String>)>,
         frames: Arc<Mutex<Vec<u8>>>,
+        processes: Arc<Mutex<Vec<u32>>>,
         test: bool,
     ) {
         let mut bad = 0;
         let mut field = None;
+        let mut refresh = Instant::now();
         loop {
             let start = Instant::now();
+            if start >= refresh {
+                if let Ok(ids) = self.audio_processes() {
+                    *processes.lock().unwrap() = ids;
+                }
+                refresh = start + Duration::from_secs(1);
+            }
             if let Ok((byte, reply)) = keys.try_recv() {
+                if byte == 2 {
+                    field = None;
+                    let _ = reply.send(self.back().unwrap_or("blocked").into());
+                    continue;
+                }
                 let current = self.field(test, byte == 1);
                 let mut out = "blocked".to_string();
                 if byte == 1 {
@@ -406,13 +460,14 @@ impl Browser {
             }
             for _ in 0..12 {
                 match rx.try_recv() {
-                    Ok(k) => {
+                    Ok((k, ack)) => {
                         field = None;
                         if k == "stop" {
                             return;
                         }
                         if !test || (!k.starts_with("site/") && k != "home") {
-                            let _ = self.input(&k);
+                            let ok = self.input(&k).is_ok();
+                            if let Some(tx) = ack {let _ = tx.send(ok);}
                         }
                     }
                     Err(mpsc::TryRecvError::Empty) => break,
@@ -431,7 +486,7 @@ impl Browser {
                     }
                 }
             }
-            thread::sleep(Duration::from_millis(48).saturating_sub(start.elapsed()));
+            thread::sleep(Duration::from_millis(24).saturating_sub(start.elapsed()));
         }
     }
     pub fn check(&mut self) -> Result<(), String> {

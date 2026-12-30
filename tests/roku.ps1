@@ -1,6 +1,6 @@
 # Run from repo root with Windows PowerShell. No network or real installer credentials.
 $ErrorActionPreference='Stop'
-$env:HARBOR_CHANNEL='0.4.2'
+$env:HARBOR_CHANNEL='0.4.3'
 $env:HARBOR_INSTALL='test'
 $source=Get-Content src/roku.ps1 -Raw
 $source=$source.Replace('[void]$form.ShowDialog()', 'if(!$secretBox.UseSystemPasswordChar -or $form.Controls.Count -lt 10){throw "bad UI"}')
@@ -31,7 +31,7 @@ function Get-RokuXml($address,$resource){
  'device-info'{[xml]'<device-info><serial-number>TESTSERIAL</serial-number><developer-enabled>true</developer-enabled></device-info>'}
  'apps'{
     if($script:delay -gt 0){$script:delay--;throw 'offline'}
-    if(!$script:name){return [xml]"<apps><app id='123' version='0.4.2'>Harbor Cast</app></apps>"}
+    if(!$script:name){return [xml]"<apps><app id='123' version='0.4.3'>Harbor Cast</app></apps>"}
     [xml]"<apps><app id='dev' version='$script:version'>$script:name</app></apps>"
  }
  'active-app'{[xml]"<active-app><app id='$script:active'>$script:name</app></active-app>"}
@@ -52,7 +52,7 @@ function New-RokuClient{
  if(!$payload.Contains($action) -or !$payload.Contains('name="archive"; filename="Harbor-TV.zip"') -or !$payload.Contains('name="mysubmit"') -or $form.Headers.ContentType.ToString().Contains('boundary="')){throw 'invalid multipart headers'}
  if($url -ne 'http://192.168.1.22/plugin_install' -or ($payload -match 'dev_autolaunch') -ne $automatic -or $payload -notmatch 'simulated' -or $payload -notmatch 'mysubmit'){throw 'bad upload'}
  $script:posts++
- $script:version='0.4.2'
+ $script:version='0.4.3'
  $script:delay=$script:afterPost
  $res=[Net.Http.HttpResponseMessage]::new([Net.HttpStatusCode]::OK)
  $res.Content=[Net.Http.StringContent]::new('Install Success')
@@ -93,7 +93,7 @@ $blocked=$false
 try{Send-HarborPackage $d $pass $false}catch{$blocked=$_.Exception.Message -like 'Installation not confirmed*missing*'}
 Check $blocked 'HTTP success without the developer app'
 $script:name='Harbor Cast'
-foreach($script:version in '0.4.0','0.4.2.2','invalid'){
+foreach($script:version in '0.4.0','0.4.3.2','invalid'){
     $blocked=$false
     try{Confirm-HarborInstall $d}catch{$blocked=$_.Exception.Message -like 'Installation not confirmed*'}
     Check $blocked 'wrong version after upload'
@@ -108,7 +108,7 @@ try{Open-HarborOnRoku $d}catch{$blocked=$_.Exception.Message -like '*Another dev
 Check ($blocked -and $script:active -eq 'home') 'never launch another developer app'
 $script:name='Harbor Cast'
 Check ((Open-HarborOnRoku $d) -eq '0.4.1' -and $script:active -eq 'dev') 'confirm active Harbor'
-$script:version='0.4.2'
+$script:version='0.4.3'
 $d.Serial='WRONG'
 $blocked=$false
 try{Confirm-HarborInstall $d}catch{$blocked=$_.Exception.Message -like 'Roku identity changed*'}
