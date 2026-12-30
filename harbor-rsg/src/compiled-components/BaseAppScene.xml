@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="BaseAppScene" extends="Scene" backExitsScene="true">
+  <script type="text/brightscript" uri="pkg:/components/Engine.brs"/>
+  <script type="text/brightscript" uri="pkg:/components/Runtime.brs"/>
+  <script type="text/brightscript" uri="pkg:/components/Web.brs"/>
+  <script type="text/brightscript" uri="BaseAppScene.brs"/>
+  <children>
+    <HarborRsg id="harborRsg"/>
+    <Timer id="limit" duration="5" repeat="false"/>
+    <Rectangle width="1280" height="720" color="0x0c1823ff"/>
+    <Rectangle translation="[72,72]" width="8" height="18" color="0x70e5caff"/>
+    <Rectangle translation="[86,63]" width="8" height="27" color="0x70e5caff"/>
+    <Rectangle translation="[100,54]" width="8" height="36" color="0x70e5caff"/>
+    <Label translation="[126,48]" text="Harbor" font="font:LargeBoldSystemFont"/>
+    <Label translation="[271,62]" text="RSG 2" font="font:SmallBoldSystemFont" color="0x70e5caff"/>
+    <Label id="mode" translation="[690,59]" width="510" horizAlign="right" font="font:SmallSystemFont" color="0xb4c7daff"/>
+    <Rectangle translation="[72,117]" width="1136" height="2" color="0x2c3d4cff"/>
+    <Group id="sidebar" translation="[72,153]"/>
+    <Label id="title" translation="[372,144]" width="832" height="55" font="font:LargeBoldSystemFont"/>
+    <Label id="address" translation="[374,208]" width="825" color="0x91abbeff" font="font:SmallSystemFont"/>
+    <Group id="items" translation="[372,257]"/>
+    <Rectangle translation="[72,587]" width="1136" height="2" color="0x2c3d4cff"/>
+    <Label id="status" translation="[72,604]" width="1136" height="33" color="0x70e5caff" font="font:SmallSystemFont"/>
+    <Label translation="[72,650]" width="1140" text="Arrows   Navigate       OK   Select       *   Address       Back   Previous page       Replay   Reload" color="0xb4c7daff" font="font:SmallSystemFont"/>
+    <Video id="player" visible="false" width="1280" height="720"/>
+  </children>
+</component>

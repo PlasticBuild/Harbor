@@ -1,5 +1,7 @@
 # Harbor 0.5.0
 
+[RSG 2.0 preview for Roku OS 16+](harbor-rsg/README.md)
+
 **Roku project** · [Harbor Reader 0.3.0](roku/README.md) · [Roku sideload ZIP](https://github.com/PlasticBuild/Harbor-DNS/releases/download/reader-v0.3.0/Harbor-Reader-Roku-0.3.0.zip)
 
 The Roku project is a standalone experimental reader. The Windows downloads below are separate.

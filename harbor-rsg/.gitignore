@@ -1,0 +1,9 @@
+node_modules/
+dist-build/
+dist-dev/
+test-results/
+coverage/
+.roku/
+*.tsbuildinfo
+*.xml.d.ts
+.env*
