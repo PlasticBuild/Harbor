@@ -1,0 +1,48 @@
+{
+  "brave": {
+    "ad_block": {
+      "regional_filters": {
+        "1ED1870B-997C-4BFE-AEBC-B67D679BAF3B": {
+          "enabled": true
+        },
+        "49958da7-f532-4a84-a765-9501729b8e75": {
+          "enabled": true
+        },
+        "564C3B75-8731-404C-AD7C-5683258BA0B0": {
+          "enabled": true
+        },
+        "67E792D4-AE03-4D1A-9EDE-80E01C81F9B8": {
+          "enabled": true
+        },
+        "690FF3B4-8B6B-4709-8505-FEC6643D7BD9": {
+          "enabled": true
+        },
+        "6b91e355-1421-4c03-9a30-911b4d0fb277": {
+          "enabled": false
+        },
+        "78672887-A098-4D2C-B0CB-A3DEC4834DA7": {
+          "enabled": true
+        },
+        "7911A1CB-304E-4CDB-ABB3-E2A94A37E4DD": {
+          "enabled": true
+        },
+        "9E8EC586-4E17-4E5E-99D7-35172C4CEA74": {
+          "enabled": true
+        },
+        "E2FA7D98-0BD5-493E-8AF4-950604ADE9CB": {
+          "enabled": true
+        }
+      }
+    },
+    "shields": {
+      "fb_embed_default": false,
+      "twitter_embed_default": false
+    },
+    "allow_element_blocker_in_private_mode": true
+  },
+  "performance_tuning": {
+    "high_efficiency_mode": {
+      "state": 2
+    }
+  }
+}

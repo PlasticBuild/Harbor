@@ -11,11 +11,11 @@ const FFMPEG: (&str, &str) = (
     "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
 );
 const BRAVE:(&str,&str)=("https://github.com/brave/brave-browser/releases/download/v1.101.68/brave-v1.101.68-win32-x64.zip","3b0d195a71f5264e5bd22195adc22cd7d97ec1189b217d6e9c1a7b1dab6db891");
-fn install(
+pub(crate) fn unpack(
     root: &Path,
     spec: (&str, &str),
-    browser: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
+    ffmpeg: bool,
+) -> Result<tempfile::TempDir, Box<dyn std::error::Error>> {
     let system =
         PathBuf::from(env::var_os("SystemRoot").ok_or("Windows folder missing")?).join("System32");
     let temp = tempfile::tempdir_in(root)?;
@@ -63,19 +63,24 @@ fn install(
         .arg("-xf")
         .arg(&zip);
     let ff = "ffmpeg-9.1-essentials_build/bin/ffmpeg.exe";
-    if !browser {
+    if ffmpeg {
         tar.arg(ff);
     }
     if !tar.status()?.success() {
         return Err("Could not unpack TV component".into());
     }
+    Ok(temp)
+}
+fn install(root:&Path,spec:(&str,&str),browser:bool)->Result<(), Box<dyn std::error::Error>> {
+    let temp=unpack(root,spec,!browser)?;
+    let extracted=temp.path().join("files");
     if browser {
         if !extracted.join("brave.exe").is_file() {
             return Err("Unexpected browser package".into());
         }
         fs::rename(extracted, root.join("Brave-1.101.68"))?;
     } else {
-        fs::rename(extracted.join(ff), root.join("ffmpeg-9.1.exe"))?
+        fs::rename(extracted.join("ffmpeg-9.1-essentials_build/bin/ffmpeg.exe"), root.join("ffmpeg-9.1.exe"))?
     }
     Ok(())
 }

@@ -203,8 +203,7 @@ pub unsafe fn event(h: HWND, event: u32) {
             let mut pt = POINT::default();
             GetCursorPos(&mut pt);
             SetForegroundWindow(h);
-            let a = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, null());
-            DestroyMenu(m);
+            let a = popup::show(h, m, pt.x, pt.y, TPM_RIGHTBUTTON);
             PostMessageW(h, WM_NULL, 0, 0);
             match a {
                 1 => show(h),

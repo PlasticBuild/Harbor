@@ -4,6 +4,8 @@ pub fn package() -> Option<(Ipv4Addr, String)> {
     PACKAGE.lock().unwrap().clone()
 }
 mod control;
+mod extensions;
+pub use extensions::EXTENSIONS;
 mod media;
 mod qr;
 mod setup;
@@ -24,20 +26,61 @@ use tiny_http::{Header, Method, Request, Response, Server};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 
 pub const SERVICES: [&str; control::SITES.len()] = [
-    "Hulu", "Netflix", "Disney+", "Prime Video", "HBO Max", "YouTube", "Peacock",
-    "Paramount+", "Apple TV", "ESPN", "Crunchyroll", "Twitch", "Tubi", "Pluto TV",
-    "Plex", "Roku Channel",
+    "Hulu",
+    "Netflix",
+    "Disney+",
+    "Prime Video",
+    "HBO Max",
+    "YouTube",
+    "Peacock",
+    "Paramount+",
+    "Apple TV",
+    "ESPN",
+    "Crunchyroll",
+    "Twitch",
+    "Tubi",
+    "Pluto TV",
+    "Plex",
+    "Roku Channel",
 ];
 
-pub fn desktop_sign_in(root: &Path, site: usize, report: impl Fn(String)) -> Result<(), String> {
-    let url = control::SITES.get(site).ok_or("Unknown service")?;
+#[derive(Clone, Copy)]
+pub enum DesktopPage {
+    Service(usize),
+    Store,
+    Manage,
+}
+
+pub fn desktop_window(
+    root: &Path,
+    page: DesktopPage,
+    report: impl Fn(String),
+) -> Result<(), String> {
+    let url = match page {
+        DesktopPage::Service(site) => Some(*control::SITES.get(site).ok_or("Unknown service")?),
+        DesktopPage::Store => Some("https://chromewebstore.google.com/category/extensions"),
+        DesktopPage::Manage => None,
+    };
     fs::create_dir_all(root).map_err(|e| e.to_string())?;
     setup::prepare_browser(root, &report)?;
     let mut command = control::launch(&root.join("TVBrowser"))?;
-    report("Close the sign-in popup and any verification windows to finish.".into());
-    let status = command.arg(format!("--app={url}")).arg("--window-size=920,780").status().map_err(|e| e.to_string())?;
+    if matches!(page, DesktopPage::Service(_)) {
+        command.arg("--disable-extensions");
+    }
+    report("Close the Harbor popup and any other TV profile windows to resume TV access.".into());
+    let status = if let Some(url) = url {
+        command
+            .arg(format!("--app={url}"))
+            .arg("--window-size=1060,780")
+            .status()
+            .map_err(|e| e.to_string())?
+    } else {
+        control::Browser::manage(command)?
+    };
     if !status.success() {
-        return Err("The sign-in window closed unexpectedly. Check your session before using the TV.".into());
+        return Err(
+            "The Harbor window closed unexpectedly. Check your session before using the TV.".into(),
+        );
     }
     Ok(())
 }

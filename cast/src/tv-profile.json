@@ -1,0 +1,33 @@
+{
+  "brave": {
+    "autofill_private_windows": false,
+    "enable_window_closing_confirm": false,
+    "shields": {
+      "advanced_view_enabled": true
+    },
+    "cosmetic_filtering_migration": true
+  },
+  "profile": {
+    "content_settings": {
+      "exceptions": {
+        "cosmeticFilteringV2": {
+          "*,*": {
+            "setting": {
+              "cosmeticFilteringV2": 1
+            }
+          }
+        },
+        "shieldsAds": {
+          "*,*": {
+            "setting": 2
+          }
+        },
+        "trackers": {
+          "*,*": {
+            "setting": 2
+          }
+        }
+      }
+    }
+  }
+}

@@ -6,6 +6,8 @@ Use your Roku remote to browse streaming websites in a dedicated background Brav
 
 > **Stable 0.6.4** includes Harbor Cast 0.4.1. Local browser streaming and simulated Roku installation have been tested. Physical Roku playback and commercial streaming accounts are unverified. A service may reject sign-in, show black video or play ads. Harbor does not bypass DRM or remove ads embedded in video.
 
+> **Source preview 0.6.6** adds the sign-in menu, optional TV extensions and YouTube sign-in guidance. The download above is still 0.6.4. In a signed-out emulator test, SponsorBlock skipped a marked segment but YouTube playback stopped near the first minute. A pre-roll ad also appeared. Signed-in playback remains unverified.
+
 ## Get the TV running
 
 You need a Windows PC that stays awake and signed in, a Roku with Developer Mode enabled, and a trusted home network. Ethernet and Wi-Fi can share the same router. Leave your Roku on its usual Wi-Fi. The TV feature works without changing DNS or turning on a hotspot.
@@ -19,7 +21,15 @@ The PC creates the channel package with its own public certificate. There is no 
 
 ## Sign in ahead of time
 
-In the desktop app choose **Roku TV → Sign in on this PC**, select a service and sign in directly on the service’s website in an app-style popup. Harbor downloads a dedicated Brave runtime on first use. No separate browser installation is required. Close the popup and verification windows to resume TV access. The TV browser reuses that profile while the service keeps you signed in. See [desktop and remote sign-in](TV-GUIDE.md#3-sign-in-on-the-pc-or-tv).
+In the desktop app choose **Sign in to streaming services**, select a service and sign in directly on the service’s website in an app-style popup. Harbor downloads a dedicated Brave runtime on first use. No separate browser installation is required. Close the popup and verification windows to resume TV access. The TV browser reuses that profile while the service keeps you signed in. See [desktop and remote sign-in](TV-GUIDE.md#3-sign-in-on-the-pc-or-tv).
+
+## Optional TV extensions
+
+Select **TV extensions** on the Windows dashboard. Choose Dark Reader for dark web pages or SponsorBlock for community-marked YouTube sponsor segments. Both are off by default. Confirm each download, then disconnect and reconnect Harbor Cast. Select a checked item to turn it off.
+
+Choose **TV extensions → Add to Harbor… Chrome Web Store** to browse more. Review permissions on the store page before adding anything. The store may say **Add to Brave** or **Add to Chrome**. Install only trusted extensions because they can access signed-in pages. Use **Manage store extensions** to remove them. Close all TV profile windows to resume the Roku host. Avoid duplicate installations of the two built-in options. Some extensions require a visible toolbar and cannot be used with the remote.
+
+Harbor verifies pinned [Dark Reader](https://github.com/darkreader/darkreader/releases/tag/v4.9.138) and [SponsorBlock](https://github.com/ajayyy/SponsorBlock/releases/tag/6.1.7) packages. Dark Reader can read and modify all sites in the TV session. SponsorBlock contacts its segment service for YouTube. Extensions run only during TV browsing and playback. The desktop sign-in popup starts with extensions disabled. They do not remove platform-inserted ads.
 
 ## Using the remote
 

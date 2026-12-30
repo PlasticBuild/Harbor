@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod dns;
 mod filter;
+mod popup;
 mod session;
 mod tray;
 mod tv;
@@ -134,7 +135,7 @@ unsafe fn paint(h: HWND, v: &View, busy: bool) {
     label(
         dc,
         rect(82, 54, 240, 22),
-        concat!("DNS FILTER   /   v", env!("CARGO_PKG_VERSION")),
+        concat!("ROKU TV + DNS   /   v", env!("CARGO_PKG_VERSION")),
         11,
         true,
         MUTED,
@@ -154,10 +155,9 @@ unsafe fn paint(h: HWND, v: &View, busy: bool) {
     };
     panel(dc, rect(344, 26, 101, 32), bg, 30);
     label(dc, rect(344, 26, 101, 32), tag, 12, true, fg, true);
-    panel(dc, rect(24, 92, 522, 204), WHITE, 28);
-    label(dc, rect(46, 111, 445, 20), "NETWORK", 12, true, TEAL, false);
-    label(dc, rect(45, 134, 478, 40), &v.name, 26, true, INK, false);
-    label(dc, rect(46, 176, 478, 55), &v.info, 16, false, MUTED, false);
+    panel(dc, rect(24, 134, 522, 162), WHITE, 28);
+    label(dc, rect(45, 143, 478, 36), &v.name, 26, true, INK, false);
+    label(dc, rect(46, 179, 478, 55), &v.info, 16, false, MUTED, false);
     panel(dc, rect(24, 308, 522, 128), WHITE, 28);
     label(
         dc,
@@ -246,6 +246,8 @@ unsafe fn update(h: HWND) {
         "PC only",
         "−",
         "×",
+        "Sign in to streaming services   ▾",
+        "TV extensions   ▾",
     ];
     for (i, s) in labels.iter().enumerate() {
         let b = GetDlgItem(h, i as i32 + 1);
@@ -306,8 +308,7 @@ unsafe fn act(h: HWND, id: usize) {
         tray::items(m);
         let mut r = RECT::default();
         GetWindowRect(GetDlgItem(h, 3), &mut r);
-        let n = TrackPopupMenu(m, TPM_RETURNCMD, r.left, r.bottom, 0, h, null());
-        DestroyMenu(m);
+        let n = popup::show(h, m, r.left, r.bottom, 0);
         if n <= 0 {
             return;
         }
@@ -396,8 +397,7 @@ unsafe fn act(h: HWND, id: usize) {
         }
         let mut r = RECT::default();
         GetWindowRect(GetDlgItem(h, 6), &mut r);
-        let n = TrackPopupMenu(menu, TPM_RETURNCMD, r.left, r.bottom, 0, h, null());
-        DestroyMenu(menu);
+        let n = popup::show(h, menu, r.left, r.bottom, 0);
         if n > 0 {
             dns::PROVIDER.store(n as usize - 1, Relaxed);
             APP.with_borrow_mut(|a| {
@@ -563,15 +563,17 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
                 update(h)
             }
         }
+        WM_MEASUREITEM if wp == 0 => return popup::measure(lp),
+        WM_DRAWITEM if wp == 0 => return popup::draw(&*(lp as *const DRAWITEMSTRUCT)),
         WM_DRAWITEM => {
             let d = &*(lp as *const DRAWITEMSTRUCT);
             let mut buf = [0u16; 80];
             let n = GetWindowTextW(d.hwndItem, buf.as_mut_ptr(), 80);
-            let main = d.CtlID == 1 && d.itemState & 4 == 0;
+            let main = matches!(d.CtlID, 1 | 10) && d.itemState & 4 == 0;
             panel(
                 d.hDC,
                 d.rcItem,
-                if matches!(d.CtlID, 5 | 8 | 9) {
+                if matches!(d.CtlID, 5 | 8 | 9 | 10 | 11) {
                     0xf6f6f1
                 } else {
                     WHITE
@@ -583,7 +585,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
                 d.rcItem,
                 if d.itemState & 1 != 0 {
                     0x878060
-                } else if d.CtlID >= 8 {
+                } else if matches!(d.CtlID,8 | 9) {
                     0xf6f6f1
                 } else if main {
                     TEAL
@@ -596,7 +598,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
                 d.hDC,
                 d.rcItem,
                 &String::from_utf16_lossy(&buf[..n as usize]),
-                if d.CtlID >= 8 { 25 } else { 15 },
+                if matches!(d.CtlID,8 | 9) { 25 } else { 15 },
                 true,
                 if main {
                     WHITE
@@ -616,7 +618,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
         }
         WM_COMMAND => {
             if wp >> 16 == 0 {
-                act(h, wp & 65535)
+                match wp & 65535 {
+                    10 => tv::quick_sign_in(h),
+                    11 => tv::extensions(h),
+                    id => act(h,id),
+                }
             }
         }
         WM_PAINT => APP.with_borrow(|a| {
@@ -757,6 +763,8 @@ fn main() {
             return;
         }
         for (id, x, y, width) in [
+            (10, 24, 83, 328),
+            (11, 362, 83, 184),
             (1, 46, 235, 137),
             (2, 191, 235, 124),
             (3, 323, 235, 83),

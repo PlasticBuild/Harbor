@@ -39,6 +39,9 @@ pub fn brave(root: &Path) -> Result<PathBuf, String> {
 }
 pub(crate) fn launch(profile: &Path) -> Result<Command, String> {
     let mut c = Command::new(brave(profile.parent().ok_or("Invalid profile")?)?);
+    if !profile.try_exists().map_err(|e| e.to_string())? {
+        seed_profile(profile).map_err(|e| format!("Could not prepare TV settings. {e}"))?;
+    }
     c.arg(format!("--user-data-dir={}", profile.display()))
         .args([
             "--no-first-run",
@@ -46,6 +49,18 @@ pub(crate) fn launch(profile: &Path) -> Result<Command, String> {
             "--disable-background-mode",
         ]);
     Ok(c)
+}
+fn seed_profile(profile: &Path) -> std::io::Result<()> {
+    let parent = profile.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let temp = tempfile::tempdir_in(parent)?;
+    let root = temp.path();
+    std::fs::create_dir(root.join("Default"))?;
+    std::fs::write(root.join("Local State"), include_bytes!("tv-local.json"))?;
+    std::fs::write(
+        root.join("Default/Preferences"),
+        include_bytes!("tv-profile.json"),
+    )?;
+    std::fs::rename(root, profile)
 }
 pub fn allowed(k: &str) -> bool {
     if matches!(
@@ -123,14 +138,10 @@ impl Drop for Browser {
     }
 }
 impl Browser {
-    pub fn new(profile: &Path) -> Result<Self, String> {
-        let mut cmd = launch(profile)?;
+    fn connect(mut cmd: Command) -> Result<Self, String> {
         cmd.args([
-            "--headless",
-            "--window-size=1280,720",
             "--remote-debugging-address=127.0.0.1",
             "--remote-debugging-port=0",
-            "--autoplay-policy=no-user-gesture-required",
             "about:blank",
         ])
         .stderr(Stdio::piped())
@@ -166,6 +177,35 @@ impl Browser {
             s.set_nodelay(true).ok();
         }
         b.ws = Some(sock);
+        Ok(b)
+    }
+    pub(crate) fn manage(mut cmd: Command) -> Result<std::process::ExitStatus, String> {
+        cmd.arg("--window-size=1060,780");
+        let mut b = Self::connect(cmd)?;
+        let tabs = b.call("Target.getTargets", json!({}))?;
+        let blank = tabs["targetInfos"]
+            .as_array()
+            .and_then(|tabs| {
+                tabs.iter()
+                    .find(|t| t["type"] == "page" && t["url"] == "about:blank")
+            })
+            .and_then(|t| t["targetId"].as_str());
+        b.call("Target.createTarget", json!({"url":"chrome://extensions/"}))?;
+        if let Some(id) = blank {
+            b.call("Target.closeTarget", json!({"targetId":id}))?;
+        }
+        b.ws.take();
+        b.child.wait().map_err(|e| e.to_string())
+    }
+    pub fn new(profile: &Path) -> Result<Self, String> {
+        let mut cmd = launch(profile)?;
+        crate::extensions::apply(&mut cmd, profile.parent().ok_or("Invalid TV profile")?)?;
+        cmd.args([
+            "--headless",
+            "--window-size=1280,720",
+            "--autoplay-policy=no-user-gesture-required",
+        ]);
+        let mut b = Self::connect(cmd)?;
         let target = b.call(
             "Target.createTarget",
             json!({"url":"about:blank","width":1280,"height":720,"newWindow":true}),
@@ -183,6 +223,11 @@ impl Browser {
             json!({"width":1280,"height":720,"deviceScaleFactor":1,"mobile":false}),
         )?;
         b.call("Page.bringToFront", json!({}))?;
+        b.call("Page.enable", json!({}))?;
+        b.call(
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({"worldName":"Harbor TV","source":include_str!("youtube.js")}),
+        )?;
         Ok(b)
     }
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
@@ -242,6 +287,7 @@ impl Browser {
         }
         if let Some(site) = k.strip_prefix("site/") {
             let i = site.parse::<usize>().map_err(|_| "Bad site")?;
+            self.call("Page.bringToFront", json!({}))?;
             return self.navigate(SITES.get(i).ok_or("Unknown site")?);
         }
         if let Some(coords) = k

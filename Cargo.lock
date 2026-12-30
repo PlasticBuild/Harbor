@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "harbor"
-version = "0.6.4"
+version = "0.6.6"
 dependencies = [
  "dns-parser",
  "harbor-cast",

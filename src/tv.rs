@@ -1,7 +1,11 @@
 pub fn can_restart() -> bool {
-    !SIGNING_IN.load(Relaxed) && !roku::busy() && (!running() || status().starts_with("Ready for your paired"))
+    !CONFIGURING.load(Relaxed)
+        && !DESKTOP_OPEN.load(Relaxed)
+        && !roku::busy()
+        && (!running() || status().starts_with("Ready for your paired"))
 }
 use super::*;
+use harbor_cast::DesktopPage;
 #[path = "roku.rs"]
 mod roku;
 pub unsafe fn periodic(h: HWND) {
@@ -10,10 +14,16 @@ pub unsafe fn periodic(h: HWND) {
     }
 }
 pub unsafe fn ready(h: HWND, mode: usize) {
+    if mode == 4 {
+        CONFIGURING.store(false, Relaxed);
+        let msg = EXT_RESULT.lock().unwrap().clone();
+        MessageBoxW(h, wide(&msg).as_ptr(), w!("TV extensions"), MB_OK);
+        return;
+    }
     if mode == 3 {
-        SIGNING_IN.store(false, Relaxed);
+        DESKTOP_OPEN.store(false, Relaxed);
         let result = status();
-        if result.starts_with("Sign-in error") {
+        if result.starts_with("TV window error") {
             details(h);
         }
         if root().join("enabled").exists() {
@@ -21,7 +31,7 @@ pub unsafe fn ready(h: HWND, mode: usize) {
         }
         return;
     }
-    if SIGNING_IN.load(Relaxed) {
+    if DESKTOP_OPEN.load(Relaxed) {
         return;
     }
     match mode {
@@ -40,7 +50,7 @@ struct Host {
     stop: Arc<AtomicBool>,
     worker: JoinHandle<()>,
 }
-static SIGNING_IN: AtomicBool = AtomicBool::new(false);
+static DESKTOP_OPEN: AtomicBool = AtomicBool::new(false);
 static HOST: Mutex<Option<Host>> = Mutex::new(None);
 static STATUS: Mutex<String> = Mutex::new(String::new());
 pub const READY_MSG: u32 = WM_APP + 94;
@@ -149,38 +159,158 @@ pub unsafe fn folder(h: HWND) {
         details(h)
     }
 }
-unsafe fn sign_in(h: HWND, site: usize) {
+unsafe fn desktop(h: HWND, page: DesktopPage) {
     if IsUserAnAdmin() != 0 {
-        MessageBoxW(h, w!("Open Harbor as a standard user to sign in."), w!("Harbor"), MB_OK);
+        MessageBoxW(
+            h,
+            w!("Open Harbor as a standard user to use the TV profile."),
+            w!("Harbor"),
+            MB_OK,
+        );
         return;
     }
-    let ready = || !roku::busy() && (!running() || status().starts_with("Ready for your paired") || status().contains("Pairing code"));
+    let ready = || {
+        !CONFIGURING.load(Relaxed)
+            && !DESKTOP_OPEN.load(Relaxed)
+            && !roku::busy()
+            && (!running()
+                || status().starts_with("Ready for your paired")
+                || status().contains("Pairing code"))
+    };
     if !ready() {
-        MessageBoxW(h, w!("Finish TV setup or disconnect the Roku session first."), w!("Harbor"), MB_OK);
+        MessageBoxW(
+            h,
+            w!("Finish TV setup or disconnect the Roku session first."),
+            w!("Harbor"),
+            MB_OK,
+        );
         return;
     }
-    let prompt = format!("Open {} in Harbor’s TV profile?\n\nSign in on the service’s website. Anyone using your paired Roku can use this account. Roku access pauses until you close the sign-in and verification windows.\n\nFirst use downloads the verified TV runtime (264 MB).", harbor_cast::SERVICES[site]);
-    if MessageBoxW(h, wide(&prompt).as_ptr(), w!("Sign in on this PC"), MB_OKCANCEL | MB_ICONINFORMATION) != IDOK || !ready() {
+    let (title, prompt) = match page {
+        DesktopPage::Service(site) if harbor_cast::SERVICES[site] == "YouTube" => ("Sign in to YouTube", "If videos keep stopping, try signing in. Choose OK, then Sign in on YouTube. Close the window when done. You can also cancel and watch signed out.\n\nHarbor uses a separate TV profile. Everyone using your paired Roku can access this account. First use downloads the TV runtime (264 MB).".into()),
+        DesktopPage::Service(site) => ("Sign in on this PC",format!("Open {} in Harbor’s TV profile?\n\nAnyone using your paired Roku can use this account. Close the popup after signing in. First use downloads the verified TV runtime (264 MB).",harbor_cast::SERVICES[site])),
+        DesktopPage::Store => ("Add to Harbor","The Chrome Web Store opens in Harbor’s separate TV profile. Choose Add to Brave or Add to Chrome and review permissions. Extensions can access signed-in pages. Avoid installing duplicate copies of the built-in options.\n\nClose the store to resume TV access. First use downloads the TV runtime (264 MB).".into()),
+        DesktopPage::Manage => ("Manage TV extensions","Manage extensions installed from the store in Harbor’s TV profile. Use the dashboard for Dark Reader and SponsorBlock. Close the window to resume TV access.".into()),
+    };
+    if MessageBoxW(
+        h,
+        wide(&prompt).as_ptr(),
+        wide(title).as_ptr(),
+        MB_OKCANCEL | MB_ICONINFORMATION,
+    ) != IDOK
+        || !ready()
+    {
         return;
     }
-    SIGNING_IN.store(true, Relaxed);
+    DESKTOP_OPEN.store(true, Relaxed);
     shutdown();
-    *STATUS.lock().unwrap() = "Preparing desktop sign-in…".into();
+    *STATUS.lock().unwrap() = "Opening Harbor’s TV profile…".into();
     let window = h as usize;
     thread::spawn(move || {
-        let result = harbor_cast::desktop_sign_in(&root(), site, |line| {
+        let result = harbor_cast::desktop_window(&root(), page, |line| {
             *STATUS.lock().unwrap() = line;
         });
         *STATUS.lock().unwrap() = match result {
-            Ok(()) => "Sign-in window closed.".into(),
-            Err(e) => format!("Sign-in error. {e}"),
+            Ok(()) => "TV window closed.".into(),
+            Err(e) => format!("TV window error. {e}"),
         };
         PostMessageW(window as HWND, READY_MSG, 3, 0);
     });
 }
 
+unsafe fn services() -> HMENU {
+    let menu = CreatePopupMenu();
+    for (i, name) in harbor_cast::SERVICES.iter().enumerate() {
+        AppendMenuW(menu, MF_STRING, 100 + i, wide(name).as_ptr());
+    }
+    menu
+}
+
+pub unsafe fn quick_sign_in(h: HWND) {
+    if DESKTOP_OPEN.load(Relaxed) {
+        details(h);
+        return;
+    }
+    let mut r = RECT::default();
+    GetWindowRect(GetDlgItem(h, 10), &mut r);
+    let choice = popup::show(h, services(), r.left, r.bottom, 0);
+    if (100..100 + harbor_cast::SERVICES.len()).contains(&(choice as usize)) {
+        desktop(h, DesktopPage::Service(choice as usize - 100));
+    }
+}
+
+static CONFIGURING: AtomicBool = AtomicBool::new(false);
+static EXT_RESULT: Mutex<String> = Mutex::new(String::new());
+pub unsafe fn extensions(h: HWND) {
+    if CONFIGURING.load(Relaxed) || DESKTOP_OPEN.load(Relaxed) || IsUserAnAdmin() != 0 {
+        MessageBoxW(
+            h,
+            w!("Finish sign-in or extension setup and run Harbor as a standard user."),
+            w!("TV extensions"),
+            MB_OK,
+        );
+        return;
+    }
+    let menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING, 20, w!("Add to Harbor…  Chrome Web Store"));
+    AppendMenuW(menu, MF_STRING, 21, w!("Manage store extensions…"));
+    AppendMenuW(menu, MF_SEPARATOR, 0, null());
+    for (i, ext) in harbor_cast::EXTENSIONS.iter().enumerate() {
+        AppendMenuW(
+            menu,
+            if ext.enabled(&root()) {
+                MF_CHECKED
+            } else {
+                MF_STRING
+            },
+            i + 1,
+            wide(ext.name).as_ptr(),
+        );
+    }
+    let mut r = RECT::default();
+    GetWindowRect(GetDlgItem(h, 11), &mut r);
+    let choice = popup::show(h, menu, r.left, r.bottom, 0);
+    match choice {
+        20 => return desktop(h, DesktopPage::Store),
+        21 => return desktop(h, DesktopPage::Manage),
+        0 => return,
+        _ => {}
+    }
+    let Some(ext) = harbor_cast::EXTENSIONS.get(choice as usize - 1) else {
+        return;
+    };
+    let on = !ext.enabled(&root());
+    let prompt = if on {
+        format!("Enable {} for TV playback?\n\n{}\n\nHarbor downloads a verified copy for its private TV browser. Reconnect the Roku after setup.",ext.name,ext.disclosure)
+    } else {
+        format!("Disable {} starting with the next TV connection?", ext.name)
+    };
+    if MessageBoxW(
+        h,
+        wide(&prompt).as_ptr(),
+        wide(if on { "Add to Harbor" } else { "TV extensions" }).as_ptr(),
+        MB_OKCANCEL | MB_ICONINFORMATION,
+    ) != IDOK
+    {
+        return;
+    }
+    CONFIGURING.store(true, Relaxed);
+    let window = h as usize;
+    thread::spawn(move || {
+        *EXT_RESULT.lock().unwrap() = match ext.configure(&root(), on) {
+            Ok(()) => format!(
+                "{} {}. Reconnect the Roku for the change to take effect.",
+                ext.name,
+                if on { "enabled" } else { "disabled" }
+            ),
+            Err(e) => format!("Could not change {}. {e}", ext.name),
+        };
+        PostMessageW(window as HWND, READY_MSG, 4, 0);
+    });
+}
+
 pub unsafe fn menu(h: HWND) -> bool {
-    if SIGNING_IN.load(Relaxed) {
+    if DESKTOP_OPEN.load(Relaxed) {
         details(h);
         return true;
     }
@@ -195,10 +325,7 @@ pub unsafe fn menu(h: HWND) -> bool {
             w!("Set up / start TV")
         },
     );
-    let services = CreatePopupMenu();
-    for (i, name) in harbor_cast::SERVICES.iter().enumerate() {
-        AppendMenuW(services, MF_STRING, 100 + i, wide(name).as_ptr());
-    }
+    let services = services();
     AppendMenuW(m, MF_POPUP, services as usize, w!("Sign in on this PC"));
     AppendMenuW(m, MF_STRING, 8, w!("Find Roku / install or update"));
     if roku::saved() {
@@ -219,11 +346,10 @@ pub unsafe fn menu(h: HWND) -> bool {
     AppendMenuW(m, MF_STRING, 7, w!("Existing LAN DNS guide"));
     let mut r = RECT::default();
     GetWindowRect(GetDlgItem(h, 2), &mut r);
-    let n = TrackPopupMenu(m, TPM_RETURNCMD, r.left, r.bottom, 0, h, null());
-    DestroyMenu(m);
+    let n = popup::show(h, m, r.left, r.bottom, 0);
     match n {
         id if (100..100 + harbor_cast::SERVICES.len()).contains(&(id as usize)) => {
-            sign_in(h, id as usize - 100)
+            desktop(h, DesktopPage::Service(id as usize - 100))
         }
         1 => start(h, true),
         8 => {

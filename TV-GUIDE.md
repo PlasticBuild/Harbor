@@ -34,9 +34,11 @@ For manual installation, open **Roku TV → Open Roku ZIP folder**, visit **http
 
 ## 3. Sign in on the PC or TV
 
+**YouTube in the 0.6.6 preview** — You can watch signed out. If YouTube stops playing, press Back to return to the launcher and Back again to end the session. On your PC choose **Sign in to streaming services → YouTube → OK**, select **Sign in** on YouTube, then close the popup and reopen Harbor on Roku. Anyone using the paired Roku can use this account. Signing in may help, but we have not verified that it fixes playback. SponsorBlock skips some community-marked segments. YouTube can still show ads.
+
 ### Before watching
 
-Choose **Roku TV → Sign in on this PC** and select a service. You can do this before pairing. Enter your credentials on the service’s website in the sign-in popup. Complete any verification and choose **Stay signed in** when offered. Close the popup and any verification windows when done. Normal playback runs in the background. A provider may open an external authentication window or display its web address. Repeat for other services.
+Choose **Sign in to streaming services** and select a service. You can do this before pairing. Enter your credentials on the service’s website in the sign-in popup. Complete any verification and choose **Stay signed in** when offered. Close the popup and any verification windows when done. Normal playback runs in the background. A provider may open an external authentication window or display its web address. Repeat for other services.
 
 An enabled TV host pauses during desktop sign-in and resumes afterward. Check **TV status and pairing code** for a fresh code if pairing was pending. The paired Roku can use the same signed-in TV profile. Your ordinary browser profile and native Roku apps stay separate. Each service decides when to ask you to sign in again. To revoke access, sign out on the service’s website in this profile.
 
@@ -60,6 +62,20 @@ Harbor never invents a provider code or follows the QR link. A website may show 
 4. Choose **Stay signed in** or the equivalent on the service if available. Complete any verification it requests. Brave keeps its own TV profile between sessions. The service decides how long the login lasts. Harbor has no password vault or guaranteed password autofill.
 
 Typing goes to the focused field on an HTTPS page. Cross-origin sign-in frames, pop-ups, passkeys, CAPTCHAs, some two-factor prompts and unsupported characters may prevent remote sign-in. Don't enter account details in Harbor’s pairing screen.
+
+## TV browser defaults
+
+This preview seeds new TV profiles with global Brave Shields settings, nine enabled filter lists and one disabled list. It also disables Facebook and Twitter embeds. Brave downloads supported filter lists separately. Matching the settings does not guarantee that every list is available or that ads embedded in video will disappear.
+
+Harbor leaves existing profiles alone. The preset includes no accounts, cookies, history, custom site rules or Origin license information. Standard Brave handles its own media permissions and component prompts.
+
+## Optional TV extensions
+
+Select **TV extensions** on the Windows dashboard. Choose Dark Reader for dark web pages or SponsorBlock for community-marked YouTube sponsor segments. Both are off by default. Confirm each download, then disconnect and reconnect Harbor Cast. Select a checked item to turn it off.
+
+Choose **TV extensions → Add to Harbor… Chrome Web Store** to browse more. Review permissions on the store page before adding anything. The store may say **Add to Brave** or **Add to Chrome**. Install only trusted extensions because they can access signed-in pages. Use **Manage store extensions** to remove them. Close all TV profile windows to resume the Roku host. Avoid duplicate installations of the two built-in options. Some extensions require a visible toolbar and cannot be used with the remote.
+
+Harbor verifies pinned [Dark Reader](https://github.com/darkreader/darkreader/releases/tag/v4.9.138) and [SponsorBlock](https://github.com/ajayyy/SponsorBlock/releases/tag/6.1.7) packages. Dark Reader can read and modify all sites in the TV session. SponsorBlock contacts its segment service for YouTube. Extensions run only during TV browsing and playback. The desktop sign-in popup starts with extensions disabled. They do not remove platform-inserted ads.
 
 ## 4. Remote controls
 
