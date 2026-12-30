@@ -1,8 +1,8 @@
 # Harbor • DNS filtering and Roku TV
 
-**[Download Harbor 0.6.0 preview for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.0-preview.1/Harbor.exe)** · [TV setup and remote guide](TV-GUIDE.md) · [Preview checksums](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.0-preview.1)
+**[Download Harbor 0.6.1 preview for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.1-preview.1/Harbor.exe)** · [TV setup and remote guide](TV-GUIDE.md) · [Preview checksums](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.1-preview.1)
 
-One Windows app now handles the DNS dashboard, TV setup, pairing, background Brave and the Roku channel package. Run Harbor.exe normally, choose **Roku TV → Set up / start TV** and follow the [guide](TV-GUIDE.md). Harbor prepares the browser and encoder automatically and creates a PC-specific Roku ZIP. No separate Cast download or manual Brave installation is required.
+One Windows app now handles the DNS dashboard, TV setup, pairing, background Brave and the Roku channel package. Run Harbor.exe normally, choose **Roku TV → Set up / start TV** and follow the [guide](TV-GUIDE.md). Harbor prepares the browser and encoder automatically and searches your LAN for Roku devices. Select your Roku, confirm the developer install and leave automatic updates checked to receive newer bundled channels. No separate Cast download or manual Brave installation is required.
 
 **On Roku** select one of 16 services. Arrows move the focus highlight. Replay toggles pointer mode. Rewind opens the on-screen keyboard or enlarges a sign-in QR code already displayed by the service. Star switches from silent preview to video with audio. Brave keeps the TV profile between visits. Services control account sessions and protected playback.
 

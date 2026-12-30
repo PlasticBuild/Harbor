@@ -21,7 +21,7 @@ function req(url,body,status=200,trust=ca){
 (async()=>{
  for(let n=0;n<900&&!log.includes("Pairing code")&&child.exitCode===null;n++)await sleep(200);
  const pin=log.match(/Pairing code\s+(\d{8})/)?.[1];if(!pin)throw Error("No PIN");
- const zip=path.join(dir,"Roku","Harbor-TV-0.3.0.zip");
+ const zip=path.join(dir,"Roku","Harbor-TV-0.4.0.zip");
  ca=execFileSync("7z",["e","-so",zip,"harbor-ca.pem"]);
  assert.match(ca.toString(),/BEGIN CERTIFICATE/);
  await assert.rejects(req("/challenge",undefined,403,[]),e=>/CERT|ISSUER|VERIFY/.test(e.code));

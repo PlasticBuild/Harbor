@@ -1,4 +1,18 @@
 use super::*;
+#[path = "roku.rs"]
+mod roku;
+pub unsafe fn periodic(h: HWND) {
+    if running() && status().starts_with("Ready for your paired") {
+        roku::launch(h, false)
+    }
+}
+pub unsafe fn ready(h: HWND, mode: usize) {
+    match mode {
+        1 => roku::launch(h, true),
+        2 => periodic(h),
+        _ => details(h),
+    }
+}
 use std::{
     fs,
     path::PathBuf,
@@ -27,12 +41,10 @@ fn status() -> String {
 }
 pub unsafe fn details(h: HWND) {
     let mut text = status();
-    if text.contains("Pairing code") {
-        text.push_str("\n\nUpload Harbor-TV-0.3.0.zip from the Roku folder to your Roku developer installer. Use only this PC’s ZIP. This replaces the current sideload.");
-    }
     if text.is_empty() {
         text = "Choose Set up / start TV first.".into()
     }
+    text.push_str(&roku::info());
     MessageBoxW(
         h,
         wide(&text).as_ptr(),
@@ -57,7 +69,7 @@ unsafe fn start(h: HWND, interactive: bool) {
         return;
     }
     if interactive {
-        if MessageBoxW(h,w!("Enable TV on your trusted home network?\n\nHarbor downloads verified FFmpeg (119 MB) and, only if needed, Brave (264 MB). The paired Roku can control the separate TV browser and use its signed-in accounts. Sideloading replaces the current developer channel.\n\nSetup runs in the background. The pairing code and ZIP folder will open when ready."),w!("Set up Roku TV"),MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK{return}
+        if MessageBoxW(h,w!("Enable TV on your trusted home network?\n\nHarbor downloads verified FFmpeg (119 MB) and, only if needed, Brave (264 MB). The paired Roku can control the separate TV browser and use its signed-in accounts. Sideloading replaces the current developer channel.\n\nSetup runs in the background. Harbor will search for Roku devices when ready."),w!("Set up Roku TV"),MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK{return}
         if let Err(e) =
             fs::create_dir_all(root()).and_then(|_| fs::write(root().join("enabled"), "1"))
         {
@@ -72,11 +84,15 @@ unsafe fn start(h: HWND, interactive: bool) {
     let worker = thread::spawn(move || {
         let mut_once = AtomicBool::new(true);
         let result = harbor_cast::serve(&root(), flag.clone(), false, |line| {
-            let show = line.contains("Pairing code")
-                || interactive && line.starts_with("Ready for your paired");
+            let show = line.contains("Pairing code") || line.starts_with("Ready for your paired");
             *STATUS.lock().unwrap() = line;
             if show && mut_once.swap(false, Relaxed) && !flag.load(Relaxed) {
-                PostMessageW(window as HWND, READY_MSG, 1, 0);
+                PostMessageW(
+                    window as HWND,
+                    READY_MSG,
+                    if interactive { 1 } else { 2 },
+                    0,
+                );
             }
         });
         let failed = result.is_err();
@@ -127,6 +143,10 @@ pub unsafe fn menu(h: HWND) -> bool {
             w!("Set up / start TV")
         },
     );
+    AppendMenuW(m, MF_STRING, 8, w!("Find Roku / install or update"));
+    if roku::saved() {
+        AppendMenuW(m, MF_STRING, 9, w!("Disable automatic Roku updates…"));
+    }
     AppendMenuW(m, MF_STRING, 2, w!("Open Roku ZIP folder"));
     AppendMenuW(m, MF_STRING, 3, w!("Setup and remote guide"));
     AppendMenuW(m, MF_SEPARATOR, 0, null());
@@ -146,6 +166,14 @@ pub unsafe fn menu(h: HWND) -> bool {
     DestroyMenu(m);
     match n {
         1 => start(h, true),
+        8 => {
+            if running() {
+                roku::launch(h, true)
+            } else {
+                start(h, true)
+            }
+        }
+        9 => roku::forget(h),
         2 => folder(h),
         3 => {
             ShellExecuteW(
@@ -159,12 +187,12 @@ pub unsafe fn menu(h: HWND) -> bool {
         }
         4 => tray::toggle(h),
         5 | 6 => {
-            if n==6&&MessageBoxW(h,w!("Revoke the Roku pairing and stop TV? Brave’s TV profile and its website logins will remain."),w!("Harbor"),MB_OKCANCEL)!=IDOK{return true}
+            if n==6&&MessageBoxW(h,w!("Revoke the Roku pairing, remove the saved developer password and stop TV? Brave’s TV profile and its website logins will remain."),w!("Harbor"),MB_OKCANCEL)!=IDOK{return true}
             if let Some(host) = HOST.lock().unwrap().as_ref() {
                 host.stop.store(true, Relaxed);
             }
             for name in if n == 6 {
-                vec!["enabled", "tv-pairing.dpapi"]
+                vec!["enabled", "tv-pairing.dpapi", "roku-install.json"]
             } else {
                 vec!["enabled"]
             } {

@@ -1,3 +1,8 @@
+pub const CHANNEL: &str = env!("CARGO_PKG_VERSION");
+static PACKAGE: std::sync::Mutex<Option<(Ipv4Addr, String)>> = std::sync::Mutex::new(None);
+pub fn package() -> Option<(Ipv4Addr, String)> {
+    PACKAGE.lock().unwrap().clone()
+}
 mod control;
 mod media;
 mod qr;
@@ -69,6 +74,7 @@ pub fn serve(
     test: bool,
     report: impl Fn(String),
 ) -> Result<(), String> {
+    *PACKAGE.lock().unwrap() = None;
     fs::create_dir_all(root).map_err(|e| e.to_string())?;
     let profile = root.join("TVBrowser");
     let path = root.join("tv-pairing.dpapi");

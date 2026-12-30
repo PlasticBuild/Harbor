@@ -40,7 +40,7 @@ pub fn protect(bytes: &[u8], seal: bool) -> Result<Vec<u8>, String> {
         Ok(result)
     }
 }
-fn bundle(root: &Path, ca: &str) -> Result<(), Box<dyn std::error::Error>> {
+fn bundle(root: &Path, ca: &str, ip: Ipv4Addr) -> Result<(), Box<dyn std::error::Error>> {
     let folder = root.join("Roku");
     fs::create_dir_all(&folder)?;
     let mut tmp = tempfile::NamedTempFile::new_in(&folder)?;
@@ -79,8 +79,13 @@ fn bundle(root: &Path, ca: &str) -> Result<(), Box<dyn std::error::Error>> {
         zip.start_file(name, options)?;
         zip.write_all(data.as_bytes())?;
     }
+    zip.start_file("host.txt", options)?;
+    zip.write_all(ip.to_string().as_bytes())?;
     zip.finish()?;
-    tmp.persist(folder.join("Harbor-TV-0.3.0.zip"))?;
+    use sha2::Digest;
+    let sha = format!("{:X}", sha2::Sha256::digest(fs::read(tmp.path())?));
+    tmp.persist(folder.join(format!("Harbor-TV-{}.zip", crate::CHANNEL)))?;
+    *crate::PACKAGE.lock().unwrap() = Some((ip, sha));
     Ok(())
 }
 pub fn config(
@@ -108,7 +113,7 @@ pub fn config(
     params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
     let ca = params.self_signed(&key)?;
-    bundle(root, &ca.pem())?;
+    bundle(root, &ca.pem(), ip)?;
     let mut leaf = CertificateParams::new(vec![ip.to_string()])?;
     leaf.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     let sk = KeyPair::generate()?;

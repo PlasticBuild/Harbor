@@ -2,7 +2,7 @@
 
 [User guide and download](../TV-GUIDE.md) · [Previous standalone build](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/cast-v0.2.0)
 
-Harbor TV is compiled into the main Windows application. Build from the repository root with a Rust Windows toolchain, a compatible C compiler for ring, and Cargo. No public universal Roku ZIP is used. The embedded BrightScript source and a per-installation public CA certificate are packaged together by the app. The private key remains local.
+Harbor TV is compiled into the main Windows application. Build from the repository root with a Rust Windows toolchain, a compatible C compiler for ring, and Cargo. No public universal Roku ZIP is used. The embedded BrightScript source and a per-installation public CA certificate are packaged together by the app. The private key remains local. The package also includes the host IPv4 address for first pairing. The Rust app launches the embedded src/roku.ps1 in Windows PowerShell for SSDP discovery, the installer dialog and channel updates. The installer test uses synthetic device responses and a temporary Windows-protected test value.
 
 ## Developer checks
 
@@ -11,6 +11,7 @@ Run from the repository root.
 ```powershell
 cargo build --release --locked
 cargo test --release --locked
+powershell.exe -NoProfile -STA -File tests/roku.ps1
 cargo test --manifest-path cast/Cargo.toml --release --locked
 cargo build --example tv_local --release --locked
 node cast/test-tv.cjs target/release/examples/tv_local.exe

@@ -10,6 +10,7 @@ sub init()
     m.saved=CreateObject("roRegistrySection","HarborTV3")
     m.ip=m.saved.read("ip")
     if m.ip=invalid then m.ip=""
+    if m.ip="" then m.ip=ReadAsciiFile("pkg:/host.txt")
     m.mode="home"
     m.count=0
     m.pointer=false

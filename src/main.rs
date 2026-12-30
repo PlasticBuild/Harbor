@@ -512,12 +512,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
             tray::add(h);
         }
         WM_TIMER if wp == 4 => filter::refresh(false),
-        tv::READY_MSG => {
-            if wp == 1 {
-                tv::folder(h)
-            }
-            tv::details(h)
-        }
+        WM_TIMER if wp == 5 => tv::periodic(h),
+        tv::READY_MSG => tv::ready(h, wp),
         WM_TIMER if wp == 2 => update::check(),
         WM_TIMER => {
             let change = APP.with_borrow_mut(|a| {
@@ -772,6 +768,7 @@ fn main() {
         update(h);
         SetTimer(h, 1, 180, None);
         SetTimer(h, 2, 43200000, None);
+        SetTimer(h, 5, 900000, None);
         SetTimer(h, 4, 3600000, None);
         filter::refresh(false);
         update::check();
