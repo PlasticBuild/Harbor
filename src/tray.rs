@@ -7,27 +7,60 @@ static CREATED: AtomicU32 = AtomicU32::new(0);
 static PRESENT: AtomicBool = AtomicBool::new(false);
 const RUN: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const NAME: *const u16 = w!("HarborDNS");
-fn command() -> Option<Vec<u16>> {
+fn command_for(provider: Option<usize>) -> Option<Vec<u16>> {
     let exe = std::env::current_exe().ok()?;
-    Some(wide(&format!("\"{}\" --tray", exe.to_str()?)))
+    let extra = provider.map(|i| format!(" --auto {i}")).unwrap_or_default();
+    Some(wide(&format!("\"{}\" --tray{}", exe.to_str()?, extra)))
 }
-unsafe fn enabled() -> bool {
-    let Some(cmd) = command() else { return false };
-    let mut buf = vec![0u16; cmd.len()];
-    let mut size = (buf.len() * 2) as u32;
-    RegGetValueW(
-        HKEY_CURRENT_USER,
-        RUN,
-        NAME,
-        RRF_RT_REG_SZ,
-        null_mut(),
-        buf.as_mut_ptr().cast(),
-        &mut size,
-    ) == 0
-        && buf == cmd
+fn registered(cmd: Vec<u16>) -> bool {
+    unsafe {
+        let mut buf = vec![0u16; cmd.len()];
+        let mut size = (buf.len() * 2) as u32;
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            RUN,
+            NAME,
+            RRF_RT_REG_SZ,
+            null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut size,
+        ) == 0
+            && buf == cmd
+    }
+}
+pub fn automatic() -> Option<usize> {
+    (0..dns::PROVIDERS.len()).find(|&i| command_for(Some(i)).is_some_and(registered))
+}
+fn enabled() -> bool {
+    automatic().is_some() || command_for(None).is_some_and(registered)
+}
+pub fn startup(provider: Option<usize>) -> bool {
+    unsafe {
+        let Some(cmd) = command_for(provider) else {
+            return false;
+        };
+        cmd.len() <= 260
+            && RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                RUN,
+                NAME,
+                REG_SZ,
+                cmd.as_ptr().cast(),
+                (cmd.len() * 2) as u32,
+            ) == 0
+    }
 }
 pub unsafe fn toggle(h: HWND) {
-    let Some(cmd) = command() else { return };
+    if automatic().is_some() {
+        MessageBoxW(
+            h,
+            w!("Stop automatic filtering first to restore DNS, then disable sign-in startup."),
+            w!("Harbor"),
+            MB_OK,
+        );
+        return;
+    }
+    let Some(cmd) = command_for(None) else { return };
     let err = if enabled() {
         RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME)
     } else if cmd.len() > 260 {
@@ -52,6 +85,22 @@ pub unsafe fn items(menu: HMENU) {
         if enabled() { MF_CHECKED } else { 0 },
         11,
         w!("Start with Windows"),
+    );
+    AppendMenuW(
+        menu,
+        if automatic().is_some() { MF_CHECKED } else { 0 },
+        14,
+        w!("Auto filter + hotspot at sign-in"),
+    );
+    AppendMenuW(
+        menu,
+        if dns::HULU_TEST.load(Relaxed) {
+            MF_CHECKED
+        } else {
+            0
+        },
+        15,
+        w!("Test block ads.hulu.com (this session)"),
     );
     AppendMenuW(menu, 0, 12, w!("Quit Harbor"));
 }
@@ -95,6 +144,7 @@ unsafe fn data(h: HWND) -> NOTIFYICONDATAW {
         Some(Local) => "PC filtering",
         Some(Live) => "Hotspot active",
         Some(Recover) => "DNS recovery needed",
+        Some(Pending) => "Waiting for automatic filtering",
         Some(Busy) => "Starting",
         _ => "Filtering off",
     };
@@ -159,6 +209,13 @@ pub unsafe fn event(h: HWND, event: u32) {
             match a {
                 1 => show(h),
                 11 => toggle(h),
+                15 => {
+                    dns::HULU_TEST.fetch_xor(true, Relaxed);
+                }
+                14 => {
+                    show(h);
+                    act(h, 14)
+                }
                 12 => {
                     PostMessageW(h, QUIT, 0, 0);
                 }

@@ -3,6 +3,9 @@ $ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 $key='HKLM:\SOFTWARE\HarborHotspot'
 $servers=@('127.0.0.1',$backup)
+function Read-Session {
+    if(Test-Path -LiteralPath $key){(Get-ItemProperty -LiteralPath $key).Session}
+}
 function Get-AdapterForSession {
     $nic=Get-NetAdapter -IncludeHidden | Where-Object { [guid]$_.InterfaceGuid -eq [guid]$id }
     if (@($nic).Count -ne 1) {throw 'Reconnect the original internet adapter and retry.'}
@@ -44,26 +47,39 @@ switch($action){
       }
     } catch {Clear-HarborRules;throw}
  }
+ 'probeWifi' {
+    if(Get-NetAdapter -Physical | Where-Object {$_.NdisPhysicalMedium -in 1,9 -or $_.InterfaceType -eq 71}){'wifi'}else{'missing'}
+ }
  'probe' {
-    if(Get-ItemPropertyValue $key Session -ErrorAction SilentlyContinue){'recover';break}
+    if(Read-Session){'recover';break}
     if(Get-NetAdapter -Physical | Where-Object {$_.NdisPhysicalMedium -in 1,9 -or $_.InterfaceType -eq 71}){'wifi'}else{'missing'}
  }
 
- 'apply' {
+ 'autoState' {
+    $saved=Read-Session
+    if(!$saved){'none';break}
+    $id,$old,$fallback,$tag=$saved.Split('|')
+    if($tag -ne 'auto' -or $fallback -ne $backup){'changed';break}
+    if((Get-Static) -ne ($servers -join ',')){'changed';break}
+    $id
+ }
+ {$_ -in 'apply','automatic'} {
     $nic=Get-AdapterForSession
     $dns=Get-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -AddressFamily IPv4
     $old=Get-Static
     if($old){foreach($ip in $old.Split(',')){if(([ipaddress]$ip).AddressFamily -ne 'InterNetwork'){throw 'Unsupported DNS configuration.'}}}
     if(!(Test-Path $key)){New-Item $key | Out-Null}
-    if(Get-ItemPropertyValue $key Session -ErrorAction SilentlyContinue){throw 'Restore the previous session first.'}
-    New-ItemProperty $key -Name Session -Value "$id|$old|$backup" -PropertyType String | Out-Null
+    if(Read-Session){throw 'Restore the previous session first.'}
+    $record="$id|$old|$backup"
+    if($action -eq 'automatic'){$record+='|auto'}
+    New-ItemProperty $key -Name Session -Value $record -PropertyType String | Out-Null
     $dns | Set-DnsClientServerAddress -ServerAddresses $servers
     if((Get-Static) -ne ($servers -join ',')){throw 'Windows did not apply Harbor DNS.'}
  }
  'restore' {
-    $saved=Get-ItemPropertyValue $key Session -ErrorAction SilentlyContinue
+    $saved=Read-Session
     if(!$saved){break}
-    $id,$old,$backup=$saved.Split('|')
+    $id,$old,$backup,$tag=$saved.Split('|')
     $servers=@('127.0.0.1',$backup)
     $nic=Get-AdapterForSession
     $current=Get-Static

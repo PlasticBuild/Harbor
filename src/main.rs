@@ -144,6 +144,7 @@ unsafe fn paint(h: HWND, v: &View, busy: bool) {
     } else {
         match v.mode {
             Lan => ("LAN ON", 0xd7f6cd, TEAL),
+            Pending => ("WAITING", 0xc9ebff, 0x164c82),
             Local => ("PC ONLY", 0xd7f6cd, TEAL),
             Live => ("SHARING", 0xd7f6cd, TEAL),
             Ready => ("READY", 0xd7f6cd, TEAL),
@@ -223,7 +224,7 @@ unsafe fn update(h: HWND) {
             "Working..."
         } else {
             match mode {
-                Live | Local | Lan => "Stop filtering",
+                Live | Local | Lan | Pending => "Stop filtering",
                 Recover => "Restore DNS",
                 _ => "Existing LAN",
             }
@@ -251,7 +252,9 @@ unsafe fn update(h: HWND) {
         EnableWindow(
             b,
             (i >= 7
-                || !busy && !([5, 6].contains(&i) && matches!(mode, Live | Local | Lan | Recover)))
+                || !busy
+                    && !([5, 6].contains(&i)
+                        && matches!(mode, Live | Local | Lan | Pending | Recover)))
                 as i32,
         );
         InvalidateRect(b, null(), 1);
@@ -311,6 +314,32 @@ unsafe fn act(h: HWND, id: usize) {
     } else {
         id
     };
+    if id == 15 {
+        dns::HULU_TEST.fetch_xor(true, Relaxed);
+        return;
+    }
+    if id == 14 {
+        if tray::automatic().is_some() {
+            act(h, 1);
+            return;
+        }
+        if !matches!(mode, Ready | Missing) {
+            MessageBoxW(
+                h,
+                w!("Stop your current session or restore DNS first."),
+                w!("Harbor"),
+                MB_OK,
+            );
+            return;
+        }
+        if MessageBoxW(h,w!("Start filtering and Windows Mobile Hotspot at sign-in?\n\nThis saves the current adapter's IPv4 DNS with Harbor first and the provider as fallback. It stays set between sessions. Harbor will retry Wi-Fi sharing when hardware becomes available. Stop filtering to disable and restore DNS."),w!("Automatic filtering + hotspot"),MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK{return}
+        APP.with_borrow_mut(|a| {
+            let a = a.as_mut().unwrap();
+            a.busy = a.tx.send(Cmd::Auto).is_ok()
+        });
+        update(h);
+        return;
+    }
     if id == 11 {
         tray::toggle(h);
         return;
@@ -347,7 +376,7 @@ unsafe fn act(h: HWND, id: usize) {
         update(h);
         return;
     }
-    if id == 6 && !matches!(mode, Live | Local | Lan | Recover) {
+    if id == 6 && !matches!(mode, Live | Local | Lan | Pending | Recover) {
         let menu = CreatePopupMenu();
         for (i, p) in dns::PROVIDERS.iter().enumerate() {
             AppendMenuW(
@@ -444,7 +473,7 @@ unsafe fn act(h: HWND, id: usize) {
             if MessageBoxW(h,w!("Start your Windows Wi-Fi hotspot and use the selected DNS provider on this PC's internet adapter? This also affects the PC. Stop filtering to restore IPv4 DNS."),w!("Start Harbor"),MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK{return}
             Cmd::Start
         }
-        1 if matches!(mode, Live | Local | Lan | Recover) => {
+        1 if matches!(mode, Live | Local | Lan | Pending | Recover) => {
             if mode==Lan && MessageBoxW(h,w!("If you changed router DNS, restore it and renew device leases before stopping. Devices still using Harbor could lose internet access. Stop now?"),w!("Stop LAN DNS"),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES{APP.with_borrow_mut(|a|a.as_mut().unwrap().closing=false);return}
             Cmd::Stop
         }
@@ -493,7 +522,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
                 if changed && a.closing {
                     a.closing = false;
                     if a.v.mode != Recover
-                        && !matches!(a.v.mode, Live | Local | Lan)
+                        && !matches!(a.v.mode, Live | Local | Lan | Pending)
                         && !a.v.info.contains("Turn off Mobile")
                     {
                         return 2;
@@ -576,13 +605,15 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
         tray::QUIT => {
             let (busy, live) = APP.with_borrow(|a| {
                 let a = a.as_ref().unwrap();
-                (a.busy, matches!(a.v.mode, Live | Local | Lan))
+                (a.busy, matches!(a.v.mode, Live | Local | Lan | Pending))
             });
             if busy {
                 tray::show(h);
             }
             if !busy {
-                if live {
+                if tray::automatic().is_some() {
+                    DestroyWindow(h);
+                } else if live {
                     tray::show(h);
                     APP.with_borrow_mut(|a| a.as_mut().unwrap().closing = true);
                     act(h, 1)
@@ -602,8 +633,32 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
 fn main() {
     unsafe {
         let args: Vec<_> = std::env::args().collect();
+        if let Some(action @ ("--dns-enable" | "--dns-restore")) = args.get(1).map(String::as_str) {
+            let _ = windows::Win32::System::WinRT::RoInitialize(
+                windows::Win32::System::WinRT::RO_INIT_MULTITHREADED,
+            );
+            let Some(n) = args
+                .get(2)
+                .and_then(|a| a.parse::<usize>().ok())
+                .filter(|&n| n < dns::PROVIDERS.len())
+            else {
+                std::process::exit(1)
+            };
+            dns::PROVIDER.store(n, Relaxed);
+            if let Err(e) = session::configure(action == "--dns-enable") {
+                MessageBoxW(
+                    null_mut(),
+                    wide(&e).as_ptr(),
+                    w!("Harbor DNS setup"),
+                    MB_OK | MB_ICONWARNING,
+                );
+                std::process::exit(1)
+            }
+            return;
+        }
         let hidden = args.get(1).is_some_and(|v| v == "--tray");
-        if args.len() == 1 || hidden {
+        let setup = args.get(1).is_some_and(|v| v == "--setup-auto");
+        if args.len() == 1 || hidden || setup {
             let old = FindWindowW(w!("HarborWindow"), w!("Harbor  |  DNS filter"));
             if !old.is_null() {
                 if !hidden {
@@ -618,6 +673,9 @@ fn main() {
             .filter(|&n| n < dns::PROVIDERS.len())
         {
             dns::PROVIDER.store(i, Relaxed);
+        }
+        if let Some(n) = tray::automatic() {
+            dns::PROVIDER.store(n, Relaxed);
         }
         DARK.store(args.get(2).is_none_or(|a| a != "false"), Relaxed);
         if IsUserAnAdmin() != 0 {
@@ -634,6 +692,7 @@ fn main() {
         }
         let (tx, commands) = channel();
         let (results, rx) = channel();
+
         APP.with_borrow_mut(|a| {
             *a = Some(Ui {
                 v: View::new(),

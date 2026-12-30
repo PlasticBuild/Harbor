@@ -1,4 +1,4 @@
-# Harbor 0.4.0
+# Harbor 0.5.0
 
 [Download Harbor.exe for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/latest/download/Harbor.exe) · [Releases and checksums](https://github.com/PlasticBuild/Harbor-DNS/releases)
 
@@ -6,7 +6,19 @@ Harbor is a desktop DNS filter for a home network, one Windows PC or a Windows h
 
 ## Tray and sign-in
 
-Choose More > Start with Windows to start in the notification area when your account signs in. The same toggle is in the tray menu. Leave the executable in place. Startup opens the tray app with filtering off. Network modes still require an explicit start and administrator confirmation.
+Choose More > Start with Windows to start in the notification area when your account signs in. The same toggle is in the tray menu. Leave the executable in place. Basic startup opens the tray app with filtering off. To start filtering too, select More > Auto filter + hotspot at sign-in. This is separate from Existing LAN mode.
+
+## Automatic filtering and Mobile hotspot
+
+Choose a provider first. Confirm the Windows administrator prompt once to save the current internet adapter's IPv4 DNS with the loopback relay first and the selected provider's secondary address as fallback. This is an adapter-wide change and remains in effect between sessions. Before sign-in, or while the app is closed, lookups may use the fallback without local filtering. Do not enable on a network that needs custom or internal DNS.
+
+Harbor starts at user sign-in, checks the saved adapter and DNS, then requests Windows Mobile hotspot with the current Windows name and password. Check those in Windows Settings before enabling. When no Wi-Fi adapter is present PC filtering continues. The app retries sharing every 45 seconds, including after an idle hotspot timeout. If the adapter or DNS changes, check Harbor's status. The hotspot needs compatible hardware and a working driver. A gateway warning means client filtering is unverified.
+
+Stop filtering disables automatic mode and requests administrator approval to restore the original DNS. Basic tray startup stays on. Quit Harbor stops a hotspot started by this app, keeps the saved DNS configuration and leaves automatic startup enabled. Use Stop filtering before uninstalling or moving the EXE.
+
+## Optional single-host test
+
+More > Test block ads.hulu.com adds an exact DNS rule for this session. The switch is off by default. It only affects lookups sent to Harbor and does not alter playlists or video. Turn it off if playback breaks. This does not guarantee that ads disappear.
 
 Click the tray icon to open Harbor. Closing or minimizing hides the window while active DNS service continues. Right-click the icon for filter status, manual refresh, sign-in startup and Quit Harbor. Quit stops the running session and exits the app. Windows may put the icon under the hidden icons arrow.
 
@@ -51,7 +63,7 @@ Harbor includes 27 built-in domain rules and their subdomains. Choose AdGuard or
 
 ## Recovery
 
-If interrupted, reopen Harbor and choose Restore DNS with administrator access. Reconnect the original adapter first. Turn off Mobile hotspot in Windows settings if still on. The recovery record under HKLM\SOFTWARE\HarborHotspot, value Session, contains the adapter GUID, prior static IPv4 servers (empty means automatic), and fallback, separated by vertical bars. Harbor preserves newer DNS changes if the current servers no longer match. For manual repair, use Windows Settings > Network & internet > the original adapter > DNS server assignment > Edit. Restore the previous addresses or Automatic (DHCP) as appropriate.
+If interrupted, reopen Harbor and choose Restore DNS with administrator access. Reconnect the original adapter first. Turn off Mobile hotspot in Windows settings if still on. The recovery record under HKLM\SOFTWARE\HarborHotspot, value Session, contains the adapter GUID, prior static IPv4 servers (empty means automatic), and fallback, separated by vertical bars. Automatic sessions include a fourth field, auto. Harbor preserves newer DNS changes if the current servers no longer match. For manual repair, use Windows Settings > Network & internet > the original adapter > DNS server assignment > Edit. Restore the previous addresses or Automatic (DHCP) as appropriate.
 
 ## Build and verification
 
@@ -59,7 +71,7 @@ Built with Rust 1.101.0 x86_64-pc-windows-gnu. Use cargo build --locked --releas
 
 Run powershell.exe -NoProfile -File tests\lan.ps1 for the simulated firewall test. Run powershell.exe -NoProfile -File tests\updates.ps1 to test signature verification, modified downloads and replacement using an ephemeral key.
 
-Verified on the build PC: LAN detection, subnet checks, simulated firewall scoping and cleanup, release launch, both themes, all nine DNS presets with a normal lookup and local rejection, UDP and TCP loopback, counters, missing-adapter state and simulated restoration. No live firewall change, external LAN device, adapter DNS change, Wi-Fi broadcast, gateway or Roku playback was tested.
+Verified on the build PC: LAN detection, subnet checks, simulated firewall scoping and cleanup, release launch, both themes, all nine DNS presets with a normal lookup and local rejection, UDP and TCP loopback, counters, missing-adapter state and simulated restoration. The automatic mode also passed a live adapter DNS and sign-in command restart test. No live firewall change, external LAN device, full Windows reboot, Wi-Fi broadcast, gateway or Roku playback was tested.
 
 Provider references
 - https://adguard-dns.io/en/public-dns.html

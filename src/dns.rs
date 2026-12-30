@@ -20,6 +20,10 @@ pub const PROVIDERS: [(&str, &str, &str); 9] = [
     ("Cloudflare • Family", "1.1.1.3", "1.0.0.3"),
     ("Google • Public DNS", "8.8.8.8", "8.8.4.4"),
 ];
+pub static HULU_TEST: AtomicBool = AtomicBool::new(false);
+fn hulu_match(name: &str, on: bool) -> bool {
+    on && name == "ads.hulu.com"
+}
 pub static PROVIDER: AtomicUsize = AtomicUsize::new(0);
 pub static TOTAL: AtomicUsize = AtomicUsize::new(0);
 pub static BLOCKED: AtomicUsize = AtomicUsize::new(0);
@@ -151,11 +155,12 @@ fn resolve(q: &[u8], tcp: bool, count: bool) -> Option<Vec<u8>> {
     if name.ends_with(".harbor-check.test") {
         return Some(reply(q, end, 0));
     }
-    let local = crate::filter::decision(&name).unwrap_or_else(|| {
-        RULES
-            .iter()
-            .any(|r| name == *r || name.strip_suffix(r).is_some_and(|p| p.ends_with('.')))
-    });
+    let local = hulu_match(&name, HULU_TEST.load(Relaxed))
+        || crate::filter::decision(&name).unwrap_or_else(|| {
+            RULES
+                .iter()
+                .any(|r| name == *r || name.strip_suffix(r).is_some_and(|p| p.ends_with('.')))
+        });
     let (_, first, next) = selected();
     let a = if local {
         reply(q, end, 0)
@@ -355,6 +360,19 @@ mod tests {
         }
         assert!(Scope::new("1.1.1.1".parse().unwrap(), 24).is_none());
         assert!(Scope::new(s.ip, 0).is_none());
+    }
+    #[test]
+    fn hulu_test_scope() {
+        assert!(hulu_match("ads.hulu.com", true));
+        for name in [
+            "www.hulu.com",
+            "hulu.com",
+            "video.ads.hulu.com",
+            "ads.hulu.com.test",
+        ] {
+            assert!(!hulu_match(name, true))
+        }
+        assert!(!hulu_match("ads.hulu.com", false));
     }
     #[test]
     fn local_rules() {

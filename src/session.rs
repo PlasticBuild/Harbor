@@ -19,6 +19,7 @@ use windows::{
 type Result<T> = std::result::Result<T, String>;
 pub enum Cmd {
     Refresh,
+    Auto,
     Start,
     Pc,
     Serve,
@@ -34,6 +35,7 @@ pub enum Mode {
     Lan,
     Recover,
     Busy,
+    Pending,
 }
 use Mode::*;
 #[derive(Clone)]
@@ -333,6 +335,151 @@ fn verify(v: &mut View) {
         Err(e) => format!("Gateway unverified. {e}"),
     };
 }
+fn internet_id() -> Result<String> {
+    NetworkInformation::GetInternetConnectionProfile()
+        .and_then(|p| p.NetworkAdapter())
+        .and_then(|a| a.NetworkAdapterId())
+        .map(|id| format!("{id:?}"))
+        .map_err(|_| "Waiting for an internet connection.".into())
+}
+// The one-time elevated process only configures or restores the DNS adapter.
+// It never runs as an elevated scheduled task.
+pub fn configure(enable: bool) -> Result<()> {
+    if unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() } == 0 {
+        return Err("Administrator approval required.".into());
+    }
+    if enable {
+        let id = internet_id()?;
+        if network("autoState", "")? != "none" {
+            return Err("Restore the previous DNS session before enabling automatic mode.".into());
+        }
+        if let Err(err) = network("automatic", &id) {
+            let _ = network("restore", "");
+            return Err(err);
+        }
+    } else {
+        network("restore", "")?;
+    }
+    Ok(())
+}
+fn permission(enable: bool) -> Result<()> {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{GetExitCodeProcess, WaitForSingleObject},
+        UI::{Shell::*, WindowsAndMessaging::SW_SHOWNORMAL},
+    };
+    unsafe {
+        if IsUserAnAdmin() != 0 {
+            return configure(enable);
+        }
+        let path = crate::wide(
+            &std::env::current_exe()
+                .map_err(|e| e.to_string())?
+                .to_string_lossy(),
+        );
+        let verb = crate::wide("runas");
+        let args = crate::wide(&format!(
+            "--dns-{} {}",
+            if enable { "enable" } else { "restore" },
+            dns::PROVIDER.load(std::sync::atomic::Ordering::Relaxed)
+        ));
+        let mut spec = SHELLEXECUTEINFOW {
+            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+            lpVerb: verb.as_ptr(),
+            lpFile: path.as_ptr(),
+            lpParameters: args.as_ptr(),
+            nShow: SW_SHOWNORMAL,
+            ..Default::default()
+        };
+        if ShellExecuteExW(&mut spec) == 0 || spec.hProcess.is_null() {
+            return Err(
+                "Windows approval needed. Retry from More > Auto filter + hotspot at sign-in."
+                    .into(),
+            );
+        }
+        WaitForSingleObject(spec.hProcess, u32::MAX);
+        let mut code = 1;
+        GetExitCodeProcess(spec.hProcess, &mut code);
+        CloseHandle(spec.hProcess);
+        if code != 0 {
+            return Err("Windows could not update the adapter. Check DNS settings.".into());
+        }
+        Ok(())
+    }
+}
+fn enable_auto(relay: &mut Option<dns::Relay>) -> Result<()> {
+    let r = dns::Relay::bind(53).map_err(|e| format!("Cannot use local DNS port 53. {e}"))?;
+    dns::gateway(r.addr)?;
+    let _ = internet_id()?;
+    permission(true)?;
+    if !crate::tray::startup(Some(
+        dns::PROVIDER.load(std::sync::atomic::Ordering::Relaxed),
+    )) {
+        let _ = permission(false);
+        return Err("Couldn't save startup. Check Windows DNS settings.".into());
+    }
+    *relay = Some(r);
+    Ok(())
+}
+fn auto_step(
+    v: &mut View,
+    active: &mut Option<Manager>,
+    relay: &mut Option<dns::Relay>,
+) -> Result<()> {
+    if relay.is_none() {
+        *relay = Some(dns::Relay::bind(53).map_err(|e| format!("Port 53 unavailable. {e}"))?)
+    }
+    let id = network("autoState", "")?;
+    if id == "none" || id == "changed" {
+        return Err(
+            "DNS settings changed. Disable automatic filtering and set it up again.".into(),
+        );
+    }
+    if internet_id()? != id {
+        return Err("Waiting for the internet adapter used at setup.".into());
+    }
+    dns::gateway(relay.as_ref().unwrap().addr)?;
+    v.mode = Local;
+    v.name = "PC filtering active".into();
+    v.dns = "Automatic filtering is on. Stop filtering also disables automatic mode.".into();
+    if network("probeWifi", "")? != "wifi" {
+        v.info = "Waiting for Wi-Fi hardware. Harbor will retry the hotspot automatically.".into();
+        return Ok(());
+    }
+    v.info = "Automatic hotspot pending.".into();
+    let (m, current) = manager()?;
+    if current != id {
+        return Err("Internet connection changed. Retrying.".into());
+    }
+    match m.TetheringOperationalState().map_err(|e| e.to_string())? {
+        State::Off => switch(&m, true)?,
+        State::On => {
+            v.info =
+                "Windows is already sharing. Harbor will leave that hotspot under Windows control."
+                    .into();
+            verify(v);
+            return Ok(());
+        }
+        _ => return Err("Hotspot still starting. Retrying.".into()),
+    }
+    v.name = ssid(&m);
+    v.mode = Live;
+    *active = Some(m);
+    thread::sleep(Duration::from_secs(2));
+    verify(v);
+    Ok(())
+}
+fn release_hotspot(active: &mut Option<Manager>) -> Result<()> {
+    if let Some(m) = active.as_ref() {
+        if m.TetheringOperationalState().ok() != Some(State::Off) {
+            switch(m, false)?
+        }
+    }
+    *active = None;
+    Ok(())
+}
+
 pub fn worker(rx: Receiver<Cmd>, tx: Sender<View>) {
     unsafe {
         let _ = RoInitialize(RO_INIT_MULTITHREADED);
@@ -340,8 +487,32 @@ pub fn worker(rx: Receiver<Cmd>, tx: Sender<View>) {
     let mut v = View::new();
     let mut active = None;
     let mut relay: Option<dns::Relay> = None;
-    inspect(&mut v);
+    let mut automatic = crate::tray::automatic().is_some();
+    if !automatic {
+        inspect(&mut v);
+        if std::env::args().nth(1).as_deref() == Some("--setup-auto")
+            && matches!(v.mode, Ready | Missing)
+        {
+            match enable_auto(&mut relay) {
+                Ok(()) => automatic = true,
+                Err(e) => {
+                    inspect(&mut v);
+                    v.dns = e
+                }
+            }
+        }
+    }
+    let mut next = std::time::Instant::now();
     loop {
+        if automatic && active.is_none() && std::time::Instant::now() >= next {
+            v.mode = Pending;
+            v.name = "Automatic startup".into();
+            v.info = "Waiting for filtered internet access before sharing Wi-Fi.".into();
+            if let Err(e) = auto_step(&mut v, &mut active, &mut relay) {
+                v.dns = e;
+            }
+            next = std::time::Instant::now() + Duration::from_secs(45);
+        }
         if v.mode == Lan {
             if let Some(r) = &relay {
                 if std::net::UdpSocket::bind((r.addr.ip(), 0)).is_err() {
@@ -353,9 +524,19 @@ pub fn worker(rx: Receiver<Cmd>, tx: Sender<View>) {
         if let Some(ref m) = active {
             let m: &Manager = m;
             if m.TetheringOperationalState().ok() == Some(State::Off) {
-                cleanup(&mut v, &mut active);
-                relay = None;
-                v.dns = "Windows stopped sharing. Check the adapter status above.".into()
+                if automatic {
+                    active = None;
+                    v.mode = Local;
+                    v.name = "PC filtering active".into();
+                    v.info =
+                        "Windows stopped sharing. Stop filtering to disable automatic retries."
+                            .into();
+                    next = std::time::Instant::now() + Duration::from_secs(45);
+                } else {
+                    cleanup(&mut v, &mut active);
+                    relay = None;
+                    v.dns = "Windows stopped sharing.".into()
+                }
             } else {
                 v.info=format!("{} connected  /  Join this network on your Roku. Find the password in Windows settings.",m.ClientCount().unwrap_or(0));
             }
@@ -365,6 +546,8 @@ pub fn worker(rx: Receiver<Cmd>, tx: Sender<View>) {
         }
         let cmd = match rx.recv_timeout(if active.is_some() || v.mode == Lan {
             Duration::from_secs(4)
+        } else if automatic {
+            next.saturating_duration_since(std::time::Instant::now())
         } else {
             Duration::from_secs(86400)
         }) {
@@ -373,6 +556,41 @@ pub fn worker(rx: Receiver<Cmd>, tx: Sender<View>) {
             Err(_) => break,
         };
         match cmd {
+            Cmd::Auto if !automatic && relay.is_none() && matches!(v.mode, Missing | Ready) => {
+                match enable_auto(&mut relay) {
+                    Ok(()) => {
+                        automatic = true;
+                        next = std::time::Instant::now();
+                    }
+                    Err(e) => {
+                        inspect(&mut v);
+                        v.dns = e
+                    }
+                }
+            }
+            Cmd::Stop if automatic => {
+                match release_hotspot(&mut active).and_then(|_| permission(false)) {
+                    Ok(()) => {
+                        automatic = false;
+                        relay = None;
+                        let saved = crate::tray::startup(None);
+                        inspect(&mut v);
+                        v.dns = if saved {
+                            "Automatic filtering disabled. Tray startup remains enabled.".into()
+                        } else {
+                            "Check the Windows startup entry.".into()
+                        }
+                    }
+                    Err(e) => {
+                        v.dns = e;
+                        if active.is_none() {
+                            v.mode = Pending;
+                            v.name = "Automatic mode still on".into();
+                            next = std::time::Instant::now() + Duration::from_secs(45)
+                        }
+                    }
+                }
+            }
             Cmd::Serve if relay.is_none() && matches!(v.mode, Missing | Ready) => {
                 match serve(&mut v) {
                     Ok(r) => relay = Some(r),
@@ -411,7 +629,9 @@ pub fn worker(rx: Receiver<Cmd>, tx: Sender<View>) {
             _ => {}
         }
     }
-    if v.mode == Lan {
+    if automatic {
+        let _ = release_hotspot(&mut active);
+    } else if v.mode == Lan {
         drop(relay);
         let _ = network("closeLan", "");
     } else if relay.is_some() {
