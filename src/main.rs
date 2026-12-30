@@ -355,7 +355,7 @@ unsafe fn act(h: HWND, id: usize) {
     }
     if id == 10 {
         update::check();
-        MessageBoxW(h,wide(&format!("{}\n\nHarbor checks at startup and every 12 hours. Open More again for the result. Verified updates install on exit when running without administrator privileges.",update::status())).as_ptr(),w!("Automatic updates"),MB_OK);
+        MessageBoxW(h,wide(&format!("{}\n\nHarbor checks at startup and every 12 hours. Open More again for the result. Verified TV previews restart Harbor in the tray when idle. Run as a standard user in a writable folder.",update::status())).as_ptr(),w!("Automatic updates"),MB_OK);
         return;
     }
     if id == 2 {
@@ -515,6 +515,23 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
         WM_TIMER if wp == 5 => tv::periodic(h),
         tv::READY_MSG => tv::ready(h, wp),
         WM_TIMER if wp == 2 => update::check(),
+        WM_TIMER if wp == 6 => {
+            if update::pending()
+                && tv::can_restart()
+                && IsWindowEnabled(h) != 0
+                && APP.with_borrow(|a| {
+                    let a = a.as_ref().unwrap();
+                    !a.busy
+                        && !a.closing
+                        && (matches!(a.v.mode, Ready | Missing)
+                            || (matches!(a.v.mode, Live | Local | Pending)
+                                && tray::automatic().is_some()))
+                })
+                && update::request_restart()
+            {
+                DestroyWindow(h);
+            }
+        }
         WM_TIMER => {
             let change = APP.with_borrow_mut(|a| {
                 let a = a.as_mut().unwrap();
@@ -768,6 +785,7 @@ fn main() {
         update(h);
         SetTimer(h, 1, 180, None);
         SetTimer(h, 2, 43200000, None);
+        SetTimer(h, 6, 15000, None);
         SetTimer(h, 5, 900000, None);
         SetTimer(h, 4, 3600000, None);
         filter::refresh(false);

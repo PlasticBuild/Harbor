@@ -1,3 +1,6 @@
+pub fn busy() -> bool {
+    BUSY.load(Relaxed)
+}
 use super::*;
 use std::{
     os::windows::process::CommandExt,

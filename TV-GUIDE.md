@@ -1,15 +1,15 @@
 # Harbor TV on Roku
 
-**[Download Harbor.exe for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.1-preview.1/Harbor.exe)** · [Release notes and checksum](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.1-preview.1)
+**[Download Harbor.exe for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.2-preview.1/Harbor.exe)** · [Release notes and checksum](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.2-preview.1)
 
-Harbor 0.6.1 preview combines the Windows DNS app and a background Brave browser for Roku. Open **Roku TV** in Harbor to set up the channel. The PC does the processing and must stay powered on, awake, signed in and connected to the same home network. No DNS changes, hotspot or separate Cast launcher are required.
+Harbor 0.6.2 preview combines the Windows DNS app and a background Brave browser for Roku. Open **Roku TV** in Harbor to set up the channel. The PC does the processing and must stay powered on, awake, signed in and connected to the same home network. No DNS changes, hotspot or separate Cast launcher are required.
 
 This is a preview. A local Brave test page worked with remote typing, QR enlargement and streaming. Physical Roku installation and commercial streaming accounts have not been tested. Some services reject background browsers or show black video. Harbor does not remove in-stream ads or bypass protected playback.
 
 ## 1. Set up the PC once
 
 1. Save Harbor.exe in a permanent writable folder. Exit older Harbor and Harbor Cast hosts. If you use Harbor DNS, restore any network settings that depend on the old host before retiring it. Stop the previous standalone Cast startup shortcut if you enabled it.
-2. Run Harbor normally as a standard Windows user. Choose **Roku TV → Set up / start TV**. Review the setup message and choose OK. The Windows app is unsigned.
+2. Run Harbor normally as a standard Windows user. Choose **Roku TV → Set up / start TV**. Review the setup message and choose OK. Windows may show an unknown publisher warning.
 3. Harbor prepares FFmpeg (about 119 MB) and uses installed Brave or Brave Origin. If neither is detected, Harbor fetches a portable Brave package (about 264 MB). It checks the downloads against pinned SHA-256 values before extraction. No manual component install is necessary. Check **Roku TV → TV status and pairing code** for progress.
 4. The installer opens and searches the local network. To reopen it later, select **Roku TV → Find Roku / install or update**.
 5. For hands-free startup, check **Roku TV → Start Harbor at Windows sign-in**. Close the dashboard to keep Harbor in the tray. Quitting Harbor stops the TV host. The TV setting is remembered separately from DNS filtering.
@@ -22,9 +22,11 @@ This is a preview. A local Brave test page worked with remote typing, QR enlarge
 4. Close the installer to see the pairing code. On the TV, open Harbor Cast, press **OK**, confirm the prefilled PC address and enter the code within five minutes of host startup. Subsequent launches reconnect automatically. If the code expires, start the TV host again and close the installer without uploading again. The code is also under **Roku TV → TV status and pairing code**.
 5. If Windows Firewall asks, allow Harbor only on your trusted **Private** network. The Roku developer installer uses Digest authentication over local HTTP on TCP 80. Device queries use TCP 8060, discovery uses UDP 1900 and the TV host uses TCP 8796. Never forward these ports through the router.
 
-### How automatic channel updates work
+### Automatic Windows and channel updates
 
-This Windows preview includes Harbor Cast **0.4.0**. When you run a newer Windows build with a newer channel, Harbor checks your selected Roku at TV host startup and every 15 minutes while paired and idle. Keep Developer Mode enabled. Harbor checks the saved serial and looks for the same device if its IP changed. It skips an empty slot, another app, an unknown or newer version, or a running developer channel. The PC preview itself must be updated separately.
+Install the 0.6.2 preview once over older builds. Harbor checks GitHub at startup and every 12 hours. A standard user running from a writable folder receives signed TV previews automatically. Harbor waits for the TV to be idle and manual DNS sessions to end, then restarts in the tray. Use **More → Check for updates** for an immediate check. See [update details](README.md#automatic-updates).
+
+This Windows preview includes Harbor Cast **0.4.0**. When you run a newer Windows build with a newer channel, Harbor checks your selected Roku at TV host startup and every 15 minutes while paired and idle. Keep Developer Mode enabled. Harbor checks the saved serial and looks for the same device if its IP changed. It skips an empty slot, another app, an unknown or newer version, or a running developer channel.
 
 Windows protects the developer password under your Windows account using DPAPI. **Roku TV → Disable automatic Roku updates** removes this saved password. **Forget paired Roku** also revokes TV pairing. To change devices or credentials, run **Find Roku / install or update** again.
 

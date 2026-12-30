@@ -1,3 +1,6 @@
+pub fn can_restart() -> bool {
+    !roku::busy() && (!running() || status().starts_with("Ready for your paired"))
+}
 use super::*;
 #[path = "roku.rs"]
 mod roku;
