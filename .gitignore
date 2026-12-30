@@ -1,0 +1,8 @@
+/target/
+*.exe
+*.bak
+*.tmp
+*.pfx
+*.key
+*.pem
+.env
