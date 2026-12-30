@@ -1,5 +1,9 @@
 # Harbor 0.5.0
 
+**Roku project** · [Harbor Reader 0.3.0](roku/README.md) · [Roku sideload ZIP](https://github.com/PlasticBuild/Harbor-DNS/releases/download/reader-v0.3.0/Harbor-Reader-Roku-0.3.0.zip)
+
+The Roku project is a standalone experimental reader. The Windows downloads below are separate.
+
 [Download Harbor.exe for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/latest/download/Harbor.exe) · [Releases and checksums](https://github.com/PlasticBuild/Harbor-DNS/releases)
 
 Harbor is a desktop DNS filter for a home network, one Windows PC or a Windows hotspot. The unsigned executable runs without installing Rust. The UI, DNS relay and hotspot controls are Rust. The embedded Windows PowerShell helper handles adapter detection, IPv4 DNS settings and recovery.
