@@ -31,7 +31,7 @@ fn registered(cmd: Vec<u16>) -> bool {
 pub fn automatic() -> Option<usize> {
     (0..dns::PROVIDERS.len()).find(|&i| command_for(Some(i)).is_some_and(registered))
 }
-fn enabled() -> bool {
+pub fn enabled() -> bool {
     automatic().is_some() || command_for(None).is_some_and(registered)
 }
 pub fn startup(provider: Option<usize>) -> bool {

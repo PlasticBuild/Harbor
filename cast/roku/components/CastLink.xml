@@ -4,6 +4,7 @@
     <field id="endpoint" type="string"/>
     <field id="pin" type="string"/>
     <field id="action" type="string" alwaysNotify="true"/>
+    <field id="typing" type="string" alwaysNotify="true"/>
     <field id="reply" type="assocarray" alwaysNotify="true"/>
   </interface>
   <script type="text/brightscript" uri="pkg:/components/Link.brs"/>

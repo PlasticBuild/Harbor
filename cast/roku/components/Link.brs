@@ -2,14 +2,17 @@ sub init()
     m.top.functionName="connectPC"
 end sub
 
-function transfer(url as string, post as boolean) as string
+function transfer(url as string, post as boolean, payload="cast" as string) as string
     http=CreateObject("roUrlTransfer")
     port=CreateObject("roMessagePort")
     http.setMessagePort(port)
+    http.setCertificatesFile("pkg:/harbor-ca.pem")
+    http.enablePeerVerification(true)
+    http.enableHostVerification(true)
     http.setUrl(url)
     http.addHeader("Cache-Control","no-cache")
     if post
-        ok=http.asyncPostFromString("cast")
+        ok=http.asyncPostFromString(payload)
     else
         ok=http.asyncGetToString()
     end if
@@ -28,7 +31,7 @@ sub connectPC()
     port=CreateObject("roMessagePort")
     m.top.observeField("action",port)
     host=m.top.endpoint
-    registry=CreateObject("roRegistrySection","HarborCast")
+    registry=CreateObject("roRegistrySection","HarborTV3")
     token=""
     if m.top.pin=""
         nonce=transfer(host+"/challenge",false)
@@ -48,7 +51,7 @@ sub connectPC()
         if CreateObject("roRegex","^[0-9a-f]{32}:[0-9a-f]{32}$","").isMatch(pair)
             token=left(pair,32)
             registry.write("device",right(pair,32))
-            registry.write("ip",mid(host,8).split(":")[0])
+            registry.write("ip",mid(host,9).split(":")[0])
             registry.flush()
         else if pair="denied"
             token="denied"
@@ -89,7 +92,15 @@ sub connectPC()
         ev=wait(150,port)
         if type(ev)="roSGNodeEvent"
             action=ev.getData()
-            result=transfer(base+action,true)
+            if left(action,6)="press:"
+                m.top.typing=transfer(base+"press",true,mid(action,7))
+            else if action="qr"
+                m.top.typing=transfer(base+"qr",true)
+            else if action="field"
+                m.top.typing=transfer(base+"field",true)
+            else
+                result=transfer(base+action,true)
+            end if
             if action="stop"
                 m.top.reply={state:"closed"}
                 return

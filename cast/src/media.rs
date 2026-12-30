@@ -25,6 +25,7 @@ pub struct Capture {
     pub child: Child,
     job: HANDLE,
     pub commands: mpsc::SyncSender<String>,
+    pub keys: mpsc::SyncSender<(u8, mpsc::Sender<String>)>,
     stop: Arc<AtomicBool>,
     browser: Option<thread::JoinHandle<()>>,
     pub frames: Arc<Mutex<Vec<u8>>>,
@@ -269,12 +270,14 @@ pub fn start(exe: &Path, dir: &Path, mut browser: Browser, test: bool) -> Result
     });
     let (commands, rx) = mpsc::sync_channel(32);
     let f = frames.clone();
-    let runner = thread::spawn(move || browser.drive(rx, f, test));
+    let (keys, krx) = mpsc::sync_channel(1);
+    let runner = thread::spawn(move || browser.drive(rx, krx, f, test));
     Ok(Capture {
         child,
         job,
         stop,
         commands,
+        keys,
         browser: Some(runner),
         frames,
     })

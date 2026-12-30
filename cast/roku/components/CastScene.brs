@@ -7,7 +7,7 @@ sub init()
     m.fade.observeField("fire","hideGuide")
     m.watchdog.observeField("fire","videoTimeout")
     m.player.observeField("state","videoChanged")
-    m.saved=CreateObject("roRegistrySection","HarborCast")
+    m.saved=CreateObject("roRegistrySection","HarborTV3")
     m.ip=m.saved.read("ip")
     if m.ip=invalid then m.ip=""
     m.mode="home"
@@ -20,6 +20,17 @@ sub init()
     m.y=360
     m.forcePair=false
     m.choice=0
+    m.scan=m.top.findNode("scan")
+    m.qrImage=m.top.findNode("qrImage")
+    m.qrTimer=m.top.findNode("qrTimer")
+    m.qrImage.observeField("loadStatus","qrLoaded")
+    m.qrTimer.observeField("fire","closeScan")
+    buildKeyboard()
+    for each node in [m.front,m.spare,m.player,m.qrImage]
+        agent=CreateObject("roHttpAgent")
+        agent.setCertificatesFile("pkg:/harbor-ca.pem")
+        node.setHttpAgent(agent)
+    end for
     buildTiles()
     if remembered() then connect("")
 end sub
@@ -125,9 +136,10 @@ sub connect(text as string)
     m.mode="pairing"
     m.status.text="Contacting "+m.ip+" ..."
     m.worker=CreateObject("roSGNode","CastLink")
-    m.worker.endpoint="http://"+m.ip+":8796"
+    m.worker.endpoint="https://"+m.ip+":8796"
     m.worker.pin=text
     m.worker.observeField("reply","reply")
+    m.worker.observeField("typing","typingReply")
     m.worker.control="run"
 end sub
 
@@ -157,6 +169,9 @@ sub reply()
 end sub
 
 sub stopDisplay()
+    closeScan()
+    m.keyboard.visible=false
+    m.waitField=false
     m.launcher.visible=false
     m.dot.visible=false
     m.refresh.control="stop"
@@ -189,7 +204,7 @@ sub showGuide()
     if m.pointer then modeName="Mouse"
     m.dot.visible=m.pointer
     m.dot.translation=[m.x-9,m.y-9]
-    m.guide.text=modeName+"    *  Switch view    Replay  Mouse / keys    FF  Tab    REW  Esc    Play  Space    Back  Apps"
+    m.guide.text=modeName+"    *  Switch view    Replay  Mouse / keys    FF  Tab    REW  Sign in    Play  Space    Back  Apps"
     m.bar.visible=true
     m.fade.control="stop"
     m.fade.control="start"
@@ -230,6 +245,7 @@ sub watch()
     stopDisplay()
     m.mode="watch"
     content=CreateObject("roSGNode","ContentNode")
+    content.HttpCertificatesFile="pkg:/harbor-ca.pem"
     content.url=m.base+"live.m3u8"
     content.streamFormat="hls"
     content.live=true
@@ -281,6 +297,22 @@ function onKeyEvent(key as string,press as boolean) as boolean
         return false
     end if
     if m.mode="closing" then return true
+    if m.scan.visible
+        if key="back" or key="OK" or key="ok" then closeScan()
+        return true
+    end if
+    if m.keyboard.visible then return keyboardKey(key)
+    if key="rewind" and (m.mode="preview" or m.mode="watch")
+        if m.mode="watch" then showPreview()
+        dlg=CreateObject("roSGNode","Dialog")
+        dlg.title="Sign in or type"
+        dlg.message="Select a field before typing. For phone approval, open the service’s own QR sign-in page first."
+        dlg.buttons=["On-screen keyboard","Enlarge sign-in QR code","Cancel"]
+        m.signin=dlg
+        dlg.observeField("buttonSelected","loginChoice")
+        m.top.dialog=dlg
+        return true
+    end if
     if key="back" and (m.mode="watch" or m.mode="preview")
         m.worker.action="key/home"
         launcher()

@@ -31,7 +31,7 @@ pub const SITES: [&str; 16] = [
     "https://watch.plex.tv/",
     "https://therokuchannel.roku.com/",
 ];
-fn brave() -> Result<PathBuf, String> {
+pub fn brave(root: &Path) -> Result<PathBuf, String> {
     for key in ["ProgramFiles", "LOCALAPPDATA", "ProgramFiles(x86)"] {
         if let Some(root) = env::var_os(key) {
             for product in ["Brave-Origin", "Brave-Browser"] {
@@ -45,10 +45,14 @@ fn brave() -> Result<PathBuf, String> {
             }
         }
     }
+    let bundled = root.join("Brave-1.101.68/brave.exe");
+    if bundled.is_file() {
+        return Ok(bundled);
+    }
     Err("Install Brave Browser or Brave Origin first.".into())
 }
 fn launch(profile: &Path) -> Result<Command, String> {
-    let mut c = Command::new(brave()?);
+    let mut c = Command::new(brave(profile.parent().ok_or("Invalid profile")?)?);
     c.arg(format!("--user-data-dir={}", profile.display()))
         .args([
             "--no-first-run",
@@ -57,22 +61,20 @@ fn launch(profile: &Path) -> Result<Command, String> {
         ]);
     Ok(c)
 }
-pub fn signin(profile: &Path) -> Result<(), String> {
-    launch(profile)?
-        .arg("--new-window")
-        .arg(
-            env::current_exe()
-                .map_err(|e| e.to_string())?
-                .with_file_name("Accounts.html"),
-        )
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
 pub fn allowed(k: &str) -> bool {
     if matches!(
         k,
-        "ok" | "home" | "up" | "down" | "left" | "right" | "tab" | "escape" | "play"
+        "backspace"
+            | "next"
+            | "ok"
+            | "home"
+            | "up"
+            | "down"
+            | "left"
+            | "right"
+            | "tab"
+            | "escape"
+            | "play"
     ) {
         return true;
     }
@@ -239,6 +241,16 @@ impl Browser {
             .map_err(|e| e.to_string())
     }
     fn input(&mut self, k: &str) -> Result<(), String> {
+        if matches!(k, "left" | "right" | "down" | "up" | "ok") {
+            let expr = format!("({})('{}')", include_str!("navigation.js"), k);
+            let result = self.call(
+                "Runtime.evaluate",
+                json!({"expression":expr,"returnByValue":true}),
+            )?;
+            if result["result"]["value"] == true {
+                return Ok(());
+            }
+        }
         if k == "home" {
             return self.navigate("about:blank");
         }
@@ -278,7 +290,8 @@ impl Browser {
             "play" => (" ", "Space", 32),
             "ok" => ("Enter", "Enter", 13),
             "escape" => ("Escape", "Escape", 27),
-            "tab" => ("Tab", "Tab", 9),
+            "backspace" => ("Backspace", "Backspace", 8),
+            "tab" | "next" => ("Tab", "Tab", 9),
             _ => return Err("Unknown button".into()),
         };
         for t in ["keyDown", "keyUp"] {
@@ -293,13 +306,76 @@ impl Browser {
         }
         Ok(())
     }
-    pub fn drive(mut self, rx: mpsc::Receiver<String>, frames: Arc<Mutex<Vec<u8>>>, test: bool) {
+    fn field(&mut self, test: bool, qr: bool) -> Option<(String, String)> {
+        let tree = self.call("Page.getFrameTree", json!({})).ok()?;
+        let frame = &tree["frameTree"]["frame"];
+        let origin = frame["securityOrigin"].as_str().unwrap_or("");
+        let host = if test && frame["url"].as_str()?.starts_with("data:") {
+            "local.test"
+        } else {
+            origin.strip_prefix("https://")?
+        };
+        if host.len() > 47
+            || host.is_empty()
+            || !host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+        {
+            return None;
+        }
+        if qr {
+            return Some((host.to_owned(), frame["loaderId"].as_str()?.to_string()));
+        }
+        let valid=self.call("Runtime.evaluate",json!({"expression":"!!document.activeElement?.matches('input:not([disabled]):not([readonly]),textarea:not([disabled]):not([readonly]),[contenteditable=true]')","returnByValue":true})).ok()?;
+        if valid["result"]["value"] != true {
+            return None;
+        }
+        Some((host.to_owned(), frame["loaderId"].as_str()?.to_string()))
+    }
+    pub fn drive(
+        mut self,
+        rx: mpsc::Receiver<String>,
+        keys: mpsc::Receiver<(u8, mpsc::Sender<String>)>,
+        frames: Arc<Mutex<Vec<u8>>>,
+        test: bool,
+    ) {
         let mut bad = 0;
+        let mut field = None;
         loop {
             let start = Instant::now();
+            if let Ok((byte, reply)) = keys.try_recv() {
+                let current = self.field(test, byte == 1);
+                let mut out = "blocked".to_string();
+                if byte == 1 {
+                    field = None;
+                    if let Some((host, _)) = current {
+                        out = format!("qr:{host}")
+                    }
+                } else if byte == 0 {
+                    field = current;
+                    if let Some((host, _)) = &field {
+                        out = format!("site:{host}")
+                    }
+                } else if current.is_some() && current == field {
+                    let result = if byte == 8 {
+                        self.input("backspace")
+                    } else {
+                        self.call(
+                            "Input.insertText",
+                            json!({"text":(byte as char).to_string()}),
+                        )
+                        .map(|_| ())
+                    };
+                    if result.is_ok() {
+                        out = "OK".into()
+                    }
+                }
+                let _ = reply.send(out);
+            }
             for _ in 0..12 {
                 match rx.try_recv() {
                     Ok(k) => {
+                        field = None;
                         if k == "stop" {
                             return;
                         }
@@ -347,6 +423,11 @@ impl Browser {
                 return Err(format!("Test input failed for {cmd}"));
             }
         }
+        self.call("Runtime.evaluate",json!({"expression":"(()=>{const t=document.createElement('input');t.placeholder='Remote typing test';t.style.fontSize='36px';t.oninput=()=>document.body.style.backgroundColor='teal';document.body.appendChild(t);t.focus()})()"}))?;
+        self.call(
+            "Runtime.evaluate",
+            json!({"expression":include_str!("test-pattern.js")}),
+        )?;
         if self.frame()?.len() < 1024 {
             return Err("Empty rendering".into());
         }

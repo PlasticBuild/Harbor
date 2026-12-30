@@ -1,11 +1,14 @@
 mod control;
 mod media;
+mod qr;
 mod setup;
+mod tls;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use std::{
-    env, fs,
+    fs,
     net::{IpAddr, Ipv4Addr, UdpSocket},
+    path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -48,16 +51,6 @@ fn default_ip() -> Option<Ipv4Addr> {
         _ => None,
     }
 }
-fn main() {
-    if let Err(e) = run() {
-        eprintln!("Harbor Cast stopped. {e}");
-        if env::args().len() == 1 {
-            println!("Press Enter to close.");
-            let _ = std::io::stdin().read_line(&mut String::new());
-        }
-        std::process::exit(1)
-    }
-}
 fn verify(key: &str, challenge: &str, proof: &str) -> bool {
     if proof.len() != 64 || !proof.bytes().all(|b| b.is_ascii_hexdigit()) {
         return false;
@@ -70,71 +63,42 @@ fn verify(key: &str, challenge: &str, proof: &str) -> bool {
     mac.update(challenge.as_bytes());
     mac.verify_slice(&bytes).is_ok()
 }
-fn run() -> Result<(), String> {
-    let mut test = false;
-    let mut signin = false;
-    let mut forget = false;
-    let mut ip = None;
-    for arg in env::args().skip(1) {
-        match arg.as_str() {
-            "--demo" => test = true,
-            "--sign-in" => signin = true,
-            "--forget" => forget = true,
-            _ => {
-                ip = Some(
-                    arg.parse::<Ipv4Addr>()
-                        .map_err(|_| "Use a private IPv4 address")?,
-                )
-            }
-        }
-    }
-    let tmp = if test {
-        Some(tempfile::tempdir().map_err(|e| e.to_string())?)
-    } else {
-        None
-    };
-    let root = if let Some(d) = &tmp {
-        d.path().to_owned()
-    } else {
-        std::path::PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("Local storage unavailable")?)
-            .join("HarborCast")
-    };
-    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+pub fn serve(
+    root: &Path,
+    quit: Arc<AtomicBool>,
+    test: bool,
+    report: impl Fn(String),
+) -> Result<(), String> {
+    fs::create_dir_all(root).map_err(|e| e.to_string())?;
     let profile = root.join("TVBrowser");
-    if signin {
-        return control::signin(&profile);
-    }
-    let path = root.join("paired-device");
-    if forget {
-        if path.exists() {
-            fs::remove_file(path).map_err(|e| e.to_string())?;
-        }
-        println!("Pairing revoked. Browser data retained.");
-        return Ok(());
-    }
-    let mut ip = ip;
-    if ip.is_none() && path.exists() {
+    let path = root.join("tv-pairing.dpapi");
+    let ip = if test {
+        Ipv4Addr::LOCALHOST
+    } else {
+        let mut addr = default_ip();
         for _ in 0..30 {
-            ip = default_ip();
-            if ip.is_some() {
+            if addr.is_some() || quit.load(Ordering::Relaxed) {
                 break;
             }
-            std::thread::sleep(Duration::from_secs(2));
+            std::thread::sleep(Duration::from_secs(1));
+            addr = default_ip()
         }
+        addr.ok_or("Join your home network, then restart TV.")?
+    };
+    let exe = setup::prepare(root, &report)?;
+    if quit.load(Ordering::Relaxed) {
+        return Ok(());
     }
-    let ip = ip
-        .or_else(default_ip)
-        .ok_or("Connect to a private LAN, then restart the host")?;
-    if !(ip.is_private() || test && ip.is_loopback()) {
-        return Err("Private LAN addresses only".into());
-    }
-    let exe = setup::encoder()?;
-    let quit = Arc::new(AtomicBool::new(false));
-    let q = quit.clone();
-    ctrlc::set_handler(move || q.store(true, Ordering::Relaxed)).map_err(|e| e.to_string())?;
-    let server = Server::http((ip, 8796)).map_err(|e| e.to_string())?;
+    let config = tls::config(root, ip).map_err(|e| e.to_string())?;
+    let server = Server::https((ip, 8796), config).map_err(|e| e.to_string())?;
     let mut key = if path.exists() {
-        Some(fs::read_to_string(&path).map_err(|e| e.to_string())?)
+        Some(
+            String::from_utf8(tls::protect(
+                &fs::read(&path).map_err(|e| e.to_string())?,
+                false,
+            )?)
+            .map_err(|e| e.to_string())?,
+        )
     } else {
         None
     };
@@ -142,14 +106,12 @@ fn run() -> Result<(), String> {
         "{:08}",
         u64::from_str_radix(&secret()[..14], 16).unwrap() % 100_000_000
     );
-    println!("HARBOR CAST TV   /   {ip}\nTrusted private networks only. HTTP video and initial pairing are unencrypted.");
     let mut pairing = key.is_none();
     if pairing {
-        println!("Pairing code   {pin}\nValid for five minutes. Restart to get a new code.")
+        report(format!("PC address   {ip}\nPairing code   {pin}\n\nEnter this code on your Roku within five minutes."))
     } else {
-        println!("Ready for your saved Roku.")
+        report(format!("Ready for your paired Roku at {ip}."))
     }
-    println!("F9 exits the host. Only the dedicated Brave TV profile is shared.");
     let mut peer = None;
     let mut test_stops = 0;
     let mut token = String::new();
@@ -173,13 +135,13 @@ fn run() -> Result<(), String> {
             directory.take();
             peer = None;
             token.clear();
-            println!("Roku disconnected. Waiting for reconnect.");
+            report(format!("Ready for your paired Roku at {ip}."));
         }
         if capture.as_mut().is_some_and(|c| !c.alive()) {
             failed = true;
             capture.take();
         }
-        let Some(r) = server
+        let Some(mut r) = server
             .recv_timeout(Duration::from_millis(60))
             .map_err(|e| e.to_string())?
         else {
@@ -216,7 +178,7 @@ fn run() -> Result<(), String> {
                 continue;
             }
             let value = secret();
-            fs::write(&path, &value).map_err(|e| e.to_string())?;
+            fs::write(&path, tls::protect(value.as_bytes(), true)?).map_err(|e| e.to_string())?;
             key = Some(value.clone());
             newkey = Some(value);
             pairing = false;
@@ -229,14 +191,7 @@ fn run() -> Result<(), String> {
             }
         }
         if accepted {
-            if !test {
-                unsafe {
-                    let w = windows_sys::Win32::System::Console::GetConsoleWindow();
-                    if !w.is_null() {
-                        windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(w, 6);
-                    }
-                }
-            }
+            report(format!("Connected to Roku at {addr}. Starting Brave…"));
             token = secret();
             peer = Some(addr);
             last = Instant::now();
@@ -258,10 +213,10 @@ fn run() -> Result<(), String> {
                     Ok(c) => {
                         capture = Some(c);
                         directory = Some(dir);
-                        println!("Brave ready for {addr}")
+                        report(format!("Brave is running for {addr}."))
                     }
                     Err(e) => {
-                        eprintln!("Brave: {e}");
+                        report(format!("Could not start Brave. {e}"));
                         failed = true
                     }
                 }
@@ -281,6 +236,7 @@ fn run() -> Result<(), String> {
         };
         if post && path == "stop" {
             response(r, 200, "Stopped");
+            report(format!("Ready for your paired Roku at {ip}."));
             capture.take();
             directory.take();
             peer = None;
@@ -317,6 +273,40 @@ fn run() -> Result<(), String> {
                 "starting"
             };
             response(r, 200, state);
+            continue;
+        }
+        if path == "qr.png" && matches!(r.method(), Method::Get | Method::Head) {
+            let frame = cap.frames.lock().unwrap().clone();
+            if let Some(png) = qr::enlarge(&frame) {
+                let _ = r.respond(
+                    Response::from_data(png)
+                        .with_header(Header::from_bytes("Content-Type", "image/png").unwrap())
+                        .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap()),
+                );
+            } else {
+                response(r, 404, "No single QR code found")
+            }
+            continue;
+        }
+        if post && (path == "press" || path == "field" || path == "qr") {
+            let mut b = [if path == "qr" { 1u8 } else { 0u8 }];
+            if path == "press"
+                && (r.body_length() != Some(1)
+                    || r.as_reader().read_exact(&mut b).is_err()
+                    || !(b[0] == 8 || (32..=126).contains(&b[0])))
+            {
+                response(r, 400, "Invalid");
+                continue;
+            }
+            let (tx, rx) = std::sync::mpsc::channel();
+            if cap.keys.try_send((b[0], tx)).is_err() {
+                response(r, 429, "Busy");
+                continue;
+            }
+            let reply = rx
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap_or_else(|_| "blocked".into());
+            response(r, 200, &reply);
             continue;
         }
         if post {

@@ -1,84 +1,93 @@
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
-    io::{self, Read},
-    path::PathBuf,
+    io::Read,
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
     process::Command,
 };
-const URL: &str =
-    "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip";
-const SHA: &str = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
-pub fn encoder() -> Result<PathBuf, String> {
-    let exe = env::current_exe()
-        .map_err(|e| e.to_string())?
-        .with_file_name("ffmpeg.exe");
-    if exe.is_file() {
-        return Ok(exe);
-    }
-    println!("Harbor Cast needs FFmpeg. Download Gyan's Windows essentials build (119 MB)?\n{URL}\nThe ZIP is checked against a pinned SHA-256. Only ffmpeg.exe is installed beside this app.\nType Y and press Enter to download. You can also provide ffmpeg.exe yourself.");
-    let mut line = String::new();
-    io::stdin()
-        .read_line(&mut line)
-        .map_err(|e| e.to_string())?;
-    if !line.trim().eq_ignore_ascii_case("y") {
-        return Err("No download requested".into());
-    }
-    let system = PathBuf::from(env::var_os("SystemRoot").ok_or("Windows folder not found")?)
-        .join("System32");
-    let tmp = tempfile::tempdir_in(exe.parent().unwrap())
-        .map_err(|_| "Extract the Windows ZIP into a writable folder first")?;
-    let zip = tmp.path().join("encoder.zip");
+const FFMPEG: (&str, &str) = (
+    "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+    "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+);
+const BRAVE:(&str,&str)=("https://github.com/brave/brave-browser/releases/download/v1.101.68/brave-v1.101.68-win32-x64.zip","3b0d195a71f5264e5bd22195adc22cd7d97ec1189b217d6e9c1a7b1dab6db891");
+fn install(
+    root: &Path,
+    spec: (&str, &str),
+    browser: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let system =
+        PathBuf::from(env::var_os("SystemRoot").ok_or("Windows folder missing")?).join("System32");
+    let temp = tempfile::tempdir_in(root)?;
+    let zip = temp.path().join("component.zip");
     if !Command::new(system.join("curl.exe"))
+        .creation_flags(0x08000000)
         .args([
             "--disable",
             "--proto",
             "=https",
             "--proto-redir",
             "=https",
-            "-fL",
+            "-fsSL",
+            "--retry",
+            "2",
             "--max-time",
-            "600",
+            "900",
             "--output",
         ])
         .arg(&zip)
-        .arg(URL)
-        .status()
-        .map_err(|e| e.to_string())?
+        .arg(spec.0)
+        .status()?
         .success()
     {
-        return Err("FFmpeg download failed".into());
+        return Err("Download failed. Check the internet connection and retry.".into());
     }
     let mut hash = Sha256::new();
-    let mut archive = fs::File::open(&zip).map_err(|e| e.to_string())?;
+    let mut archive = fs::File::open(&zip)?;
     let mut bytes = [0; 65536];
     loop {
-        let n = archive.read(&mut bytes).map_err(|e| e.to_string())?;
+        let n = archive.read(&mut bytes)?;
         if n == 0 {
             break;
         }
         hash.update(&bytes[..n]);
     }
-    if format!("{:x}", hash.finalize()) != SHA {
-        return Err("Download hash mismatch. Nothing installed.".into());
+    if format!("{:x}", hash.finalize()) != spec.1 {
+        return Err("Download failed SHA-256 verification".into());
     }
-    if !Command::new(system.join("tar.exe"))
-        .current_dir(tmp.path())
-        .args([
-            "-xf",
-            "encoder.zip",
-            "ffmpeg-9.1-essentials_build/bin/ffmpeg.exe",
-        ])
-        .status()
-        .map_err(|e| e.to_string())?
-        .success()
-    {
-        return Err("Archive extraction failed".into());
+    let extracted = temp.path().join("files");
+    fs::create_dir(&extracted)?;
+    let mut tar = Command::new(system.join("tar.exe"));
+    tar.creation_flags(0x08000000)
+        .current_dir(&extracted)
+        .arg("-xf")
+        .arg(&zip);
+    let ff = "ffmpeg-9.1-essentials_build/bin/ffmpeg.exe";
+    if !browser {
+        tar.arg(ff);
     }
-    fs::hard_link(
-        tmp.path()
-            .join("ffmpeg-9.1-essentials_build/bin/ffmpeg.exe"),
-        &exe,
-    )
-    .map_err(|e| format!("Could not install FFmpeg on this drive. Use an NTFS folder. {e}"))?;
-    Ok(exe)
+    if !tar.status()?.success() {
+        return Err("Could not unpack TV component".into());
+    }
+    if browser {
+        if !extracted.join("brave.exe").is_file() {
+            return Err("Unexpected browser package".into());
+        }
+        fs::rename(extracted, root.join("Brave-1.101.68"))?;
+    } else {
+        fs::rename(extracted.join(ff), root.join("ffmpeg-9.1.exe"))?
+    }
+    Ok(())
+}
+pub fn prepare(root: &Path, report: &impl Fn(String)) -> Result<PathBuf, String> {
+    let ff = root.join("ffmpeg-9.1.exe");
+    if !ff.is_file() {
+        report("Setting up FFmpeg (119 MB)…".into());
+        install(root, FFMPEG, false).map_err(|e| e.to_string())?
+    }
+    if crate::control::brave(root).is_err() {
+        report("Setting up Brave (264 MB)…".into());
+        install(root, BRAVE, true).map_err(|e| e.to_string())?
+    }
+    Ok(ff)
 }

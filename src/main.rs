@@ -3,6 +3,7 @@ mod dns;
 mod filter;
 mod session;
 mod tray;
+mod tv;
 mod update;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 static DARK: AtomicBool = AtomicBool::new(true);
@@ -229,7 +230,7 @@ unsafe fn update(h: HWND) {
                 _ => "Existing LAN",
             }
         },
-        "Setup guide",
+        "Roku TV  ▾",
         "More  ▾",
         if mode == Live {
             "Test gateway"
@@ -358,6 +359,9 @@ unsafe fn act(h: HWND, id: usize) {
         return;
     }
     if id == 2 {
+        if tv::menu(h) {
+            return;
+        }
         let guide = if let Some(net) = home {
             format!("1. Reserve {} for this PC in your router’s DHCP settings (gateway {}). Start Existing LAN in Harbor.\n\n2. Save the old DNS settings. In LAN / DHCP, assign {} as DNS for your Roku if possible, otherwise for the whole network. Leave alternate DNS blank if allowed. Do not forward port 53.\n\n3. Restart the Roku on the same Wi-Fi. Check the last LAN client in Harbor. If your router proxies DNS, it may appear instead.\n\n4. Keep Harbor running and this PC awake. Restore the old DNS settings and renew device leases before stopping Harbor.",net.scope.ip,net.router,net.scope.ip)
         } else {
@@ -508,6 +512,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: usize, lp: isize) -> isize
             tray::add(h);
         }
         WM_TIMER if wp == 4 => filter::refresh(false),
+        tv::READY_MSG => {
+            if wp == 1 {
+                tv::folder(h)
+            }
+            tv::details(h)
+        }
         WM_TIMER if wp == 2 => update::check(),
         WM_TIMER => {
             let change = APP.with_borrow_mut(|a| {
@@ -765,6 +775,7 @@ fn main() {
         SetTimer(h, 4, 3600000, None);
         filter::refresh(false);
         update::check();
+        tv::resume(h);
         if !tray::add(h) || !hidden {
             ShowWindow(h, SW_SHOW);
         }
@@ -776,6 +787,7 @@ fn main() {
             }
         }
         APP.with_borrow_mut(|a| *a = None);
+        tv::shutdown();
         let _ = worker.join();
     }
 }

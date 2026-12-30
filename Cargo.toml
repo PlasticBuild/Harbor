@@ -1,9 +1,10 @@
 [package]
 name="harbor"
-version="0.5.0"
+version="0.6.0"
 edition="2021"
 
 [dependencies]
+harbor-cast = { path = 'cast' }
 windows = {version="0.62",features=["Networking_Connectivity","Networking_NetworkOperators","Foundation","Win32_System_WinRT","Win32_Foundation"]}
 
 windows-sys={version="0.61",features=["Win32_Foundation","Win32_System_LibraryLoader","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_UI_Shell","Win32_UI_HiDpi","Win32_System_Threading","Win32_Security","Win32_System_Registry","Win32_UI_Controls","Win32_UI_Input_KeyboardAndMouse"]}
@@ -14,5 +15,3 @@ dns-parser="0.8"
 
 [profile.release]
 strip = true
-
-

@@ -1,15 +1,16 @@
-# Harbor 0.5.0
+# Harbor • DNS filtering and Roku TV
 
-[Harbor Cast TV • Launch a background Brave browser with your Roku remote](cast/README.md)
+**[Download Harbor 0.6.0 preview for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.0-preview.1/Harbor.exe)** · [TV setup and remote guide](TV-GUIDE.md) · [Preview checksums](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.0-preview.1)
 
-[RSG 2.0 preview for Roku OS 16+](harbor-rsg/README.md)
+One Windows app now handles the DNS dashboard, TV setup, pairing, background Brave and the Roku channel package. Run Harbor.exe normally, choose **Roku TV → Set up / start TV** and follow the [guide](TV-GUIDE.md). Harbor prepares the browser and encoder automatically and creates a PC-specific Roku ZIP. No separate Cast download or manual Brave installation is required.
 
-**Roku project** · [Harbor Reader 0.3.0](roku/README.md) · [Roku sideload ZIP](https://github.com/PlasticBuild/Harbor-DNS/releases/download/reader-v0.3.0/Harbor-Reader-Roku-0.3.0.zip)
+**On Roku** select one of 16 services. Arrows move the focus highlight. Replay toggles pointer mode. Rewind opens the on-screen keyboard or enlarges a sign-in QR code already displayed by the service. Star switches from silent preview to video with audio. Brave keeps the TV profile between visits. Services control account sessions and protected playback.
 
-The Roku project is a standalone experimental reader. The Windows downloads below are separate.
+The TV feature is experimental. Tested with a local Brave page and simulated remote commands. Physical Roku installation and streaming accounts are unverified. This preview does not guarantee ad removal or playback. The [stable DNS-only Windows release](https://github.com/PlasticBuild/Harbor-DNS/releases/latest) remains separate from this preview.
 
-[Download Harbor.exe for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/latest/download/Harbor.exe) · [Releases and checksums](https://github.com/PlasticBuild/Harbor-DNS/releases)
+[Developer notes](cast/README.md) · [Earlier standalone Roku reader](harbor-rsg/README.md) · [All releases](https://github.com/PlasticBuild/Harbor-DNS/releases)
 
+## Windows DNS filter
 Harbor is a desktop DNS filter for a home network, one Windows PC or a Windows hotspot. The unsigned executable runs without installing Rust. The UI, DNS relay and hotspot controls are Rust. The embedded Windows PowerShell helper handles adapter detection, IPv4 DNS settings and recovery.
 
 ## Tray and sign-in
@@ -75,11 +76,11 @@ If interrupted, reopen Harbor and choose Restore DNS with administrator access. 
 
 ## Build and verification
 
-Built with Rust 1.101.0 x86_64-pc-windows-gnu. Use cargo build --locked --release with a Windows Rust toolchain. Run cargo test --release for local checks. Run cargo test --release -- --include-ignored --test-threads=1 for public DNS checks and a temporary port 53 test, with Harbor stopped. Run powershell.exe -NoProfile -File tests\restore.ps1 for simulated settings tests. Dependency licenses are in licenses.
+Built with Rust 1.101.0 x86_64-pc-windows-gnu. Use cargo build --locked --release with a Windows Rust toolchain and a compatible C compiler for ring. Run cargo test --release for local checks. Run cargo test --release -- --include-ignored --test-threads=1 for public DNS checks and a temporary port 53 test, with Harbor stopped. Run powershell.exe -NoProfile -File tests\restore.ps1 for simulated settings tests. Dependency licenses are in licenses.
 
 Run powershell.exe -NoProfile -File tests\lan.ps1 for the simulated firewall test. Run powershell.exe -NoProfile -File tests\updates.ps1 to test signature verification, modified downloads and replacement using an ephemeral key.
 
-Verified on the build PC: LAN detection, subnet checks, simulated firewall scoping and cleanup, release launch, both themes, all nine DNS presets with a normal lookup and local rejection, UDP and TCP loopback, counters, missing-adapter state and simulated restoration. The automatic mode also passed a live adapter DNS and sign-in command restart test. No live firewall change, external LAN device, full Windows reboot, Wi-Fi broadcast, gateway or Roku playback was tested.
+Earlier DNS checks on the build PC included LAN detection, subnet checks, simulated firewall scoping and cleanup, release launch, both themes, all nine DNS presets with a normal lookup and local rejection, UDP and TCP loopback, counters, missing-adapter state and simulated restoration. The automatic mode also passed a live adapter DNS and sign-in command restart test. No live firewall change, external LAN device, full Windows reboot, Wi-Fi broadcast, gateway or Roku playback was tested.
 
 Provider references
 - https://adguard-dns.io/en/public-dns.html
