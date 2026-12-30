@@ -12,7 +12,7 @@ $reply="HTTP/1.1 200 OK`r`nST: roku:ecp`r`nUSN: uuid:roku:ecp:TESTSERIAL`r`nLoca
 Check ((Read-RokuAnnouncement $reply $ip).Serial -eq 'TESTSERIAL') 'discovery'
 Check (!(Read-RokuAnnouncement $reply '192.168.1.23')) 'source mismatch'
 Check (!(Test-HomeIPv4 '8.8.8.8')) 'public IP'
-Check (!(Test-InstallResult 'Application Received Install Failure')) 'error in HTTP 200'
+Check (Test-InstallFailure 'Application Received Install Failure') 'error in HTTP 200'
 $root=[IO.Directory]::CreateDirectory((Join-Path $env:TEMP ([guid]::NewGuid().ToString()))).FullName
 $pref=Join-Path $root 'test.json'
 $archive=Join-Path $root 'fixture.zip'
@@ -29,7 +29,11 @@ function Get-RokuXml($address,$resource){
  if($address -ne '192.168.1.22'){throw 'offline'}
  switch($resource){
  'device-info'{[xml]'<device-info><serial-number>TESTSERIAL</serial-number><developer-enabled>true</developer-enabled></device-info>'}
- 'apps'{[xml]"<apps><app id='dev' version='$script:version'>$script:name</app></apps>"}
+ 'apps'{
+    if($script:delay -gt 0){$script:delay--;throw 'offline'}
+    if(!$script:name){return [xml]"<apps><app id='123' version='0.4.1'>Harbor Cast</app></apps>"}
+    [xml]"<apps><app id='dev' version='$script:version'>$script:name</app></apps>"
+ }
  'active-app'{[xml]"<active-app><app id='$script:active'>Home</app></active-app>"}
  }
 }
@@ -40,7 +44,7 @@ function New-RokuClient{
  $mock|Add-Member ScriptMethod PostAsync {
  param($url,$form)
  $payload=$form.ReadAsStringAsync().Result
- if($url -ne 'http://192.168.1.22/plugin_install' -or $payload -notmatch 'dev_autolaunch' -or $payload -notmatch 'simulated' -or $payload -notmatch 'mysubmit'){throw 'bad upload'}
+ if($url -ne 'http://192.168.1.22/plugin_install' -or ($payload -match 'dev_autolaunch') -ne $automatic -or $payload -notmatch 'simulated' -or $payload -notmatch 'mysubmit'){throw 'bad upload'}
  $script:posts++
  $script:version='0.4.1'
  $res=[Net.Http.HttpResponseMessage]::new([Net.HttpStatusCode]::OK)
@@ -75,5 +79,23 @@ Check ((Invoke-RokuAutoUpdate) -eq 'verified') 'upgrade'
 Check ((Get-Content $pref -Raw|ConvertFrom-Json).Address -eq $ip) 'new IP'
 Check ((Invoke-RokuAutoUpdate) -eq 'skipped') 'current channel'
 Check ($script:posts -eq 1) 'only one upload'
+function Start-Sleep([int]$Milliseconds){}
+$d.Address=$ip
+$script:name=''
+$blocked=$false
+try{Send-HarborPackage $d $pass $false}catch{$blocked=$_.Exception.Message -like 'Installation not confirmed*missing*'}
+Check $blocked 'HTTP success without the developer app'
+$script:name='Harbor Cast'
+foreach($script:version in '0.4.0','0.4.1.2','invalid'){
+    $blocked=$false
+    try{Confirm-HarborInstall $d}catch{$blocked=$_.Exception.Message -like 'Installation not confirmed*'}
+    Check $blocked 'wrong version after upload'
+}
+$script:delay=2
+Check ((Send-HarborPackage $d $pass $false) -eq 'verified') 'delayed app list'
+$d.Serial='WRONG'
+$blocked=$false
+try{Confirm-HarborInstall $d}catch{$blocked=$_.Exception.Message -like 'Roku identity changed*'}
+Check $blocked 'device changed after upload'
 $pass.Dispose()
 'PASS installer UI, discovery, identity, Windows protection, simulated upgrade and skip checks'

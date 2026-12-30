@@ -101,9 +101,28 @@ function Test-Upgrade($slot,$version) {
 function Test-InstallFailure([string]$html) {
     return $html -match 'Install Failure|Compilation Failed|"type"\s*:\s*"error"|<font[^>]+color\s*=\s*["'']?red'
 }
-function Test-InstallResult([string]$html) {
-    if(Test-InstallFailure $html){return $false}
-    return $html -match 'Install Success|Application Received|Identical to previous|already installed|successfully installed'
+function Confirm-HarborInstall($device) {
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    for($i=0;$i -lt 16 -and $timer.Elapsed.TotalSeconds -lt 12;$i++){
+        if($i){Start-Sleep -Milliseconds 750}
+        $reason='Cannot read the Roku app list. Check the network and mobile app control settings.'
+        try {
+            $slot=Get-RokuSlot $device.Address
+            if(!$slot.Name){$reason='Harbor Cast is missing. Check Developer Mode and retry.';continue}
+            if($slot.Name -cne 'Harbor Cast'){$reason='Another developer app is listed. Confirm the Roku serial before retrying.';continue}
+            $reason="Roku did not report Harbor Cast $targetVersion. Check the ZIP and retry."
+            if($slot.Version -notmatch '^\d{1,5}\.\d{1,5}(\.\d{1,5})?(\.0)?$'){continue}
+            $v=($slot.Version.Split('.')+@('0'))[0..2] -join '.'
+            if([version]$v -ne $targetVersion){continue}
+            $reason='Cannot confirm the Roku serial. Find the device again.'
+            $confirmed=Get-RokuInfo $device.Address $device.Serial
+            if(!$confirmed.Developer){throw 'Developer Mode is off.'}
+            return 'verified'
+        }catch{
+            if($_.Exception.Message -match '^(Roku identity changed|Developer Mode is off)'){throw}
+        }
+    }
+    throw "Installation not confirmed on $($device.Address). $reason"
 }
 function Send-HarborPackage($device,[Security.SecureString]$password,[bool]$automatic) {
     $check=Get-RokuInfo $device.Address $device.Serial
@@ -132,20 +151,8 @@ function Send-HarborPackage($device,[Security.SecureString]$password,[bool]$auto
         if(!$response.IsSuccessStatusCode){throw 'The Roku developer installer refused the upload.'}
         $html=$response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
         if(Test-InstallFailure $html){throw 'The Roku developer installer reported an error.'}
-        $accepted=Test-InstallResult $html
     } finally {$form.Dispose();$client.Dispose()}
-    for($i=0;$i -lt 5;$i++){
-        try {
-            $slot=Get-RokuSlot $check.Address
-            if($slot.Name -ceq 'Harbor Cast' -and $slot.Version -match '^\d+\.\d+(\.\d+){0,2}$'){
-                $v=($slot.Version.Split('.')+@('0','0'))[0..2] -join '.'
-                if([version]$v -eq $targetVersion){return 'verified'}
-            }
-        }catch{break}
-        Start-Sleep -Milliseconds 450
-    }
-    if(!$accepted){throw 'Installation not confirmed. Check Developer Mode and the Roku installer.'}
-    return 'accepted'
+    Confirm-HarborInstall $check
 }
 function Save-RokuChoice($device,[Security.SecureString]$password) {
     $saved=[ordered]@{Serial=$device.Serial;Address=$device.Address;Secret=(ConvertFrom-SecureString $password)}
@@ -265,17 +272,17 @@ function Show-RokuInstaller {
             if($choice -ne 'Yes'){ $status.Text='Cancelled. No upload.';return }
             $pass=ConvertTo-SecureString $secretBox.Text -AsPlainText -Force
             $secretBox.Clear()
-            $status.Text='Installing the channel and checking the Roku...';$form.Refresh()
+            $status.Text='Installing Harbor Cast and checking the Roku app list. Please wait...';$form.Refresh()
             $result=Send-HarborPackage $selected $pass $false
+            if($result -ne 'verified'){throw 'Installation not confirmed. Please retry.'}
             if($remember.Checked){Save-RokuChoice $selected $pass}
             elseif([IO.File]::Exists($pref)){[IO.File]::Delete($pref)}
-            if($result -eq 'verified'){$status.Text="Harbor TV $targetVersion verified on $ip. Close this window to see pairing details."}
-            else{$status.Text='Roku accepted the upload. The installed version could not be verified. Check the TV.'}
+            $status.Text="Harbor Cast $targetVersion verified on $ip. Close this window to see pairing details."
             $close.Text='Close'
             $script:finished=$true
         }catch{
             $status.Text='Check Developer Mode, the developer password and local network access. Try the ZIP installer if needed.'
-            if($_.Exception.Message -match '^(Developer authentication|Installation not confirmed|Roku identity|Channel changed|The Roku developer installer)'){$status.Text=$_.Exception.Message}
+            if($_.Exception.Message -match '^(Developer authentication|Developer Mode|Installation not confirmed|Roku identity|Channel changed|The Roku developer installer)'){$status.Text=$_.Exception.Message}
         }finally{
             if($null -ne $pass){$pass.Dispose()}
             $secretBox.Clear()

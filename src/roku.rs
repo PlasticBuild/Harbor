@@ -88,14 +88,13 @@ pub unsafe fn launch(h: HWND, manual: bool) {
         let message = match result.as_deref() {
             Some("installed") => {
                 AUTH_FAILED.store(false, Relaxed);
-                "Installer finished."
+                "Harbor Cast installation verified on Roku."
             }
             Some("auth") => {
                 AUTH_FAILED.store(true, Relaxed);
                 "Roku rejected the developer password."
             }
             Some("verified") => "Harbor updated and verified.",
-            Some("accepted") => "Upload accepted. Check the version on Roku.",
             Some("skipped") => "No eligible Harbor upgrade.",
             Some("busy") => "Roku busy. Update deferred.",
             Some("cancelled" | "disabled") => "",
@@ -104,7 +103,7 @@ pub unsafe fn launch(h: HWND, manual: bool) {
         };
         *LAST.lock().unwrap() = message.into();
         BUSY.store(false, Relaxed);
-        if manual && running() {
+        if manual && running() && result.as_deref() == Some("installed") {
             PostMessageW(window as HWND, READY_MSG, 0, 0);
         }
     });
