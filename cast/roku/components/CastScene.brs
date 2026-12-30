@@ -10,7 +10,7 @@ sub init()
     m.saved=CreateObject("roRegistrySection","HarborTV3")
     m.ip=m.saved.read("ip")
     if m.ip=invalid then m.ip=""
-    if m.ip="" then m.ip=ReadAsciiFile("pkg:/host.txt")
+    if not privateIP(m.ip) then m.ip=ReadAsciiFile("pkg:/host.txt").trim()
     m.mode="home"
     m.count=0
     m.pointer=false
@@ -82,7 +82,7 @@ sub launcher()
     stopDisplay()
     m.welcome.visible=false
     m.launcher.visible=true
-    m.top.findNode("pc").text="BRAVE   /   "+m.ip
+    m.top.findNode("pc").text="PC   /   "+m.ip
     drawTiles()
 end sub
 
@@ -163,7 +163,7 @@ sub reply()
     m.base=data.base
     m.ready=(data.state="live")
     if data.state="starting"
-        m.status.text="Opening Brave in the background ..."
+        m.status.text="Starting your TV session ..."
     else if m.mode="paired"
         launcher()
     end if
@@ -278,8 +278,8 @@ function onKeyEvent(key as string,press as boolean) as boolean
     if not press then return false
     if m.mode="home"
         if key="replay"
-            ask(false)
             m.forcePair=true
+            ask(false)
             return true
         end if
         if key="options"
@@ -288,10 +288,10 @@ function onKeyEvent(key as string,press as boolean) as boolean
             return true
         end if
         if key="OK" or key="ok"
-            if remembered()
+            if remembered() and not m.forcePair
                 connect("")
             else
-                ask(false)
+                ask(privateIP(m.ip))
             end if
             return true
         end if

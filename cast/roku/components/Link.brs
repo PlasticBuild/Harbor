@@ -60,7 +60,7 @@ sub connectPC()
     m.top.pin=""
     if not CreateObject("roRegex","^[0-9a-f]{32}$","").isMatch(token)
         msg="Check Wi-Fi and host. OK retries. Star changes the address."
-        if token="denied" then msg="Pairing rejected. Check the code or restart the host."
+        if token="denied" then msg="Pairing rejected. Check the PC code. Replay pairs again."
         m.top.reply={state:"error",msg:msg}
         return
     end if
@@ -75,7 +75,7 @@ sub connectPC()
             state=transfer(base+"state",false)
             clock.mark()
             if state="error"
-                m.top.reply={state:"error",msg:"Close the sign-in window and check Brave. Press OK to reconnect."}
+                m.top.reply={state:"error",msg:"Close the PC sign-in popup and check Harbor. OK retries."}
                 return
             end if
             if state="" or state="denied"

@@ -1,6 +1,6 @@
 # Run from repo root with Windows PowerShell. No network or real installer credentials.
 $ErrorActionPreference='Stop'
-$env:HARBOR_CHANNEL='0.4.0'
+$env:HARBOR_CHANNEL='0.4.1'
 $env:HARBOR_INSTALL='test'
 $source=Get-Content src/roku.ps1 -Raw
 $source=$source.Replace('[void]$form.ShowDialog()', 'if(!$secretBox.UseSystemPasswordChar -or $form.Controls.Count -lt 10){throw "bad UI"}')
@@ -22,7 +22,7 @@ $pass=ConvertTo-SecureString 'fixture-only' -AsPlainText -Force
 $client=New-RokuClient $ip $pass
 $client.Dispose()
 $script:name='Harbor Cast'
-$script:version='0.3.0'
+$script:version='0.4.0'
 $script:active='dev'
 $script:posts=0
 function Get-RokuXml($address,$resource){
@@ -42,7 +42,7 @@ function New-RokuClient{
  $payload=$form.ReadAsStringAsync().Result
  if($url -ne 'http://192.168.1.22/plugin_install' -or $payload -notmatch 'dev_autolaunch' -or $payload -notmatch 'simulated' -or $payload -notmatch 'mysubmit'){throw 'bad upload'}
  $script:posts++
- $script:version='0.4.0'
+ $script:version='0.4.1'
  $res=[Net.Http.HttpResponseMessage]::new([Net.HttpStatusCode]::OK)
  $res.Content=[Net.Http.StringContent]::new('Install Success')
  return [Threading.Tasks.Task]::FromResult($res)
@@ -64,7 +64,7 @@ Check ((Invoke-RokuAutoUpdate) -eq 'skipped') 'other app'
 $script:name='Harbor Cast'
 $script:version='0.5.0'
 Check ((Invoke-RokuAutoUpdate) -eq 'skipped') 'downgrade'
-$script:version='0.3.0'
+$script:version='0.4.0'
 $hash=$env:HARBOR_ARCHIVE_SHA
 $env:HARBOR_ARCHIVE_SHA='bad'
 $blocked=$false

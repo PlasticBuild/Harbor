@@ -10,13 +10,13 @@
       <Rectangle translation="[101,95]" width="10" height="29" color="0x76e6ccff"/>
       <Rectangle translation="[118,83]" width="10" height="41" color="0x76e6ccff"/>
       <Label translation="[154,78]" text="Harbor Cast" font="font:LargeBoldSystemFont"/>
-      <Label translation="[85,194]" text="Your TV browser" font="font:LargeBoldSystemFont"/>
+      <Label translation="[85,194]" text="Connect to your PC" font="font:LargeBoldSystemFont"/>
       <Label translation="[85,258]" text="1    Open Roku TV in Harbor on Windows. Use trusted home Wi-Fi." color="0xc2d3e1ff"/>
-      <Label translation="[85,318]" text="2    Press OK to enter the PC address and pairing code." color="0xc2d3e1ff"/>
+      <Label translation="[85,318]" text="2    Press OK for the pairing code. Press * to change the PC address." color="0xc2d3e1ff"/>
       <Label translation="[85,378]" text="3    Next time, open this channel to reconnect automatically." color="0xc2d3e1ff"/>
       <Rectangle translation="[85,492]" width="1100" height="78" color="0x193648ff"/>
       <Label id="status" translation="[115,510]" width="1050" height="42" text="OK    Pair with Windows" font="font:MediumBoldSystemFont" color="0x76e6ccff"/>
-      <Label translation="[85,616]" text="Back ends the session. F9 closes the host. Use this PC’s own ZIP." font="font:SmallSystemFont" color="0xa1b5c6ff"/>
+      <Label translation="[85,616]" text="Replay pairs again. Back ends the session. F9 on your PC closes the host." font="font:SmallSystemFont" color="0xa1b5c6ff"/>
     </Group>
     <Poster id="front" width="1280" height="720" loadDisplayMode="scaleToFit" visible="false"/>
     <Poster id="spare" width="1280" height="720" loadDisplayMode="scaleToFit" visible="false"/>
@@ -26,7 +26,7 @@
       <Label translation="[760,64]" width="435" horizAlign="right" id="pc" color="0xaec6d6ff" font="font:SmallSystemFont"/>
       <Label translation="[76,121]" text="Choose a streaming service" font="font:MediumSystemFont"/>
       <Group id="tiles" translation="[76,189]"/>
-      <Label translation="[76,624]" text="Arrows   Browse          OK   Open in Brave          Back   Disconnect" color="0xaec6d6ff" font="font:SmallSystemFont"/>
+      <Label translation="[76,624]" text="Arrows   Browse          OK   Open service          Back   Disconnect" color="0xaec6d6ff" font="font:SmallSystemFont"/>
     </Group>
     <Group id="pointerMark" visible="false">
       <Rectangle width="18" height="18" color="0x09232fff"/>
