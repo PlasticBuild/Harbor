@@ -2,11 +2,11 @@
 
 Use your Roku remote to browse streaming websites in a dedicated background Brave process running on your Windows PC. Harbor Cast shows that browser on your TV and sends your remote input back to the PC. Your regular desktop stays out of the stream.
 
-**[Download Harbor for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.4/Harbor.exe)** · [Release notes and SHA-256](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.4) · [TV setup and remote guide](TV-GUIDE.md)
+**[Download Harbor for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.6/Harbor.exe)** · [Quick start PDF](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.6/Harbor-Quick-Start.pdf) · [Release notes and SHA-256](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.6) · [TV setup and remote guide](TV-GUIDE.md)
 
-> **Stable 0.6.4** includes Harbor Cast 0.4.1. Local browser streaming and simulated Roku installation have been tested. Physical Roku playback and commercial streaming accounts are unverified. A service may reject sign-in, show black video or play ads. Harbor does not bypass DRM or remove ads embedded in video.
+> **Stable 0.6.6** includes Harbor Cast 0.4.1. Local browser streaming and simulated Roku installation have been tested. Physical Roku playback and commercial streaming accounts are unverified. A service may reject sign-in, show black video or play ads. Harbor does not bypass DRM or remove ads embedded in video.
 
-> **Source preview 0.6.6** adds the sign-in menu, optional TV extensions and YouTube sign-in guidance. The download above is still 0.6.4. In a signed-out emulator test, SponsorBlock skipped a marked segment but YouTube playback stopped near the first minute. A pre-roll ad also appeared. Signed-in playback remains unverified.
+> **Harbor 0.6.6** adds the sign-in menu, optional TV extensions and YouTube sign-in guidance. In a signed-out emulator test, SponsorBlock skipped a marked segment but YouTube playback stopped near the first minute. A pre-roll ad also appeared. Signed-in playback remains unverified.
 
 ## Get the TV running
 
