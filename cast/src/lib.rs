@@ -23,6 +23,25 @@ use std::{
 use tiny_http::{Header, Method, Request, Response, Server};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 
+pub const SERVICES: [&str; control::SITES.len()] = [
+    "Hulu", "Netflix", "Disney+", "Prime Video", "HBO Max", "YouTube", "Peacock",
+    "Paramount+", "Apple TV", "ESPN", "Crunchyroll", "Twitch", "Tubi", "Pluto TV",
+    "Plex", "Roku Channel",
+];
+
+pub fn desktop_sign_in(root: &Path, site: usize, report: impl Fn(String)) -> Result<(), String> {
+    let url = control::SITES.get(site).ok_or("Unknown service")?;
+    fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    setup::prepare_browser(root, &report)?;
+    let mut command = control::launch(&root.join("TVBrowser"))?;
+    report("Close the sign-in popup and any verification windows to finish.".into());
+    let status = command.arg(format!("--app={url}")).arg("--window-size=920,780").status().map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err("The sign-in window closed unexpectedly. Check your session before using the TV.".into());
+    }
+    Ok(())
+}
+
 fn secret() -> String {
     let mut b = [0u8; 16];
     getrandom::getrandom(&mut b).unwrap();

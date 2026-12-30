@@ -1,6 +1,6 @@
 # Harbor for Windows and Roku
 
-Use your Roku remote to browse streaming websites in a separate Brave window running on your Windows PC. Harbor Cast shows that browser on your TV and sends your remote input back to the PC. Your regular desktop stays out of the stream.
+Use your Roku remote to browse streaming websites in a dedicated background Brave process running on your Windows PC. Harbor Cast shows that browser on your TV and sends your remote input back to the PC. Your regular desktop stays out of the stream.
 
 **[Download Harbor for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.3/Harbor.exe)** · [Release notes and SHA-256](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.3) · [TV setup and remote guide](TV-GUIDE.md)
 
@@ -16,6 +16,10 @@ You need a Windows PC that stays awake and signed in, a Roku with Developer Mode
 4. **On the TV**, open Harbor Cast, confirm the PC address and enter the pairing code shown in Harbor. Choose **Roku TV → Start Harbor at Windows sign-in** on the PC to keep the host available in the tray.
 
 The PC creates the channel package with its own public certificate. There is no separate Roku download. For device changes, timeouts and manual installation, see the [pairing guide](TV-GUIDE.md).
+
+## Sign in ahead of time (source build)
+
+In the desktop app choose **Roku TV → Sign in on this PC**, select a service and sign in directly on the service’s website in an app-style popup. Harbor downloads a dedicated Brave runtime on first use. No separate browser installation is required. Close the popup and verification windows to resume TV access. The TV browser reuses that profile while the service keeps you signed in. See [desktop and remote sign-in](TV-GUIDE.md#3-sign-in-on-the-pc-or-tv).
 
 ## Using the remote
 

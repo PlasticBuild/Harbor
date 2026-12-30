@@ -2,7 +2,6 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::{
-    env,
     io::{BufRead, BufReader},
     net::TcpStream,
     path::{Path, PathBuf},
@@ -32,26 +31,13 @@ pub const SITES: [&str; 16] = [
     "https://therokuchannel.roku.com/",
 ];
 pub fn brave(root: &Path) -> Result<PathBuf, String> {
-    for key in ["ProgramFiles", "LOCALAPPDATA", "ProgramFiles(x86)"] {
-        if let Some(root) = env::var_os(key) {
-            for product in ["Brave-Origin", "Brave-Browser"] {
-                let path = PathBuf::from(&root)
-                    .join("BraveSoftware")
-                    .join(product)
-                    .join("Application/brave.exe");
-                if path.is_file() {
-                    return Ok(path);
-                }
-            }
-        }
-    }
     let bundled = root.join("Brave-1.101.68/brave.exe");
     if bundled.is_file() {
         return Ok(bundled);
     }
-    Err("Install Brave Browser or Brave Origin first.".into())
+    Err("Harbor TV component missing. Restart TV setup.".into())
 }
-fn launch(profile: &Path) -> Result<Command, String> {
+pub(crate) fn launch(profile: &Path) -> Result<Command, String> {
     let mut c = Command::new(brave(profile.parent().ok_or("Invalid profile")?)?);
     c.arg(format!("--user-data-dir={}", profile.display()))
         .args([

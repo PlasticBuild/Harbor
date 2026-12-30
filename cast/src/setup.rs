@@ -85,9 +85,13 @@ pub fn prepare(root: &Path, report: &impl Fn(String)) -> Result<PathBuf, String>
         report("Setting up FFmpeg (119 MB)…".into());
         install(root, FFMPEG, false).map_err(|e| e.to_string())?
     }
+    prepare_browser(root, report)?;
+    Ok(ff)
+}
+pub fn prepare_browser(root: &Path, report: &impl Fn(String)) -> Result<(), String> {
     if crate::control::brave(root).is_err() {
-        report("Setting up Brave (264 MB)…".into());
+        report("Preparing Harbor TV (264 MB)…".into());
         install(root, BRAVE, true).map_err(|e| e.to_string())?
     }
-    Ok(ff)
+    Ok(())
 }

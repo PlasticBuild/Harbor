@@ -1,5 +1,5 @@
 pub fn can_restart() -> bool {
-    !roku::busy() && (!running() || status().starts_with("Ready for your paired"))
+    !SIGNING_IN.load(Relaxed) && !roku::busy() && (!running() || status().starts_with("Ready for your paired"))
 }
 use super::*;
 #[path = "roku.rs"]
@@ -10,6 +10,20 @@ pub unsafe fn periodic(h: HWND) {
     }
 }
 pub unsafe fn ready(h: HWND, mode: usize) {
+    if mode == 3 {
+        SIGNING_IN.store(false, Relaxed);
+        let result = status();
+        if result.starts_with("Sign-in error") {
+            details(h);
+        }
+        if root().join("enabled").exists() {
+            start(h, false);
+        }
+        return;
+    }
+    if SIGNING_IN.load(Relaxed) {
+        return;
+    }
     match mode {
         1 => roku::launch(h, true),
         2 => periodic(h),
@@ -26,6 +40,7 @@ struct Host {
     stop: Arc<AtomicBool>,
     worker: JoinHandle<()>,
 }
+static SIGNING_IN: AtomicBool = AtomicBool::new(false);
 static HOST: Mutex<Option<Host>> = Mutex::new(None);
 static STATUS: Mutex<String> = Mutex::new(String::new());
 pub const READY_MSG: u32 = WM_APP + 94;
@@ -72,7 +87,7 @@ unsafe fn start(h: HWND, interactive: bool) {
         return;
     }
     if interactive {
-        if MessageBoxW(h,w!("Enable TV on your trusted home network?\n\nHarbor downloads verified FFmpeg (119 MB) and, only if needed, Brave (264 MB). The paired Roku can control the separate TV browser and use its signed-in accounts. Sideloading replaces the current developer channel.\n\nSetup runs in the background. Harbor will search for Roku devices when ready."),w!("Set up Roku TV"),MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK{return}
+        if MessageBoxW(h,w!("Enable TV on your trusted home network?\n\nHarbor downloads verified FFmpeg (119 MB) and its private TV runtime (264 MB) if needed. The paired Roku can control the separate TV browser and use its signed-in accounts. Sideloading replaces the current developer channel.\n\nSetup runs in the background. Harbor will search for Roku devices when ready."),w!("Set up Roku TV"),MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK{return}
         if let Err(e) =
             fs::create_dir_all(root()).and_then(|_| fs::write(root().join("enabled"), "1"))
         {
@@ -134,7 +149,41 @@ pub unsafe fn folder(h: HWND) {
         details(h)
     }
 }
+unsafe fn sign_in(h: HWND, site: usize) {
+    if IsUserAnAdmin() != 0 {
+        MessageBoxW(h, w!("Open Harbor as a standard user to sign in."), w!("Harbor"), MB_OK);
+        return;
+    }
+    let ready = || !roku::busy() && (!running() || status().starts_with("Ready for your paired") || status().contains("Pairing code"));
+    if !ready() {
+        MessageBoxW(h, w!("Finish TV setup or disconnect the Roku session first."), w!("Harbor"), MB_OK);
+        return;
+    }
+    let prompt = format!("Open {} in Harbor’s TV profile?\n\nSign in on the service’s website. Anyone using your paired Roku can use this account. Roku access pauses until you close the sign-in and verification windows.\n\nFirst use downloads the verified TV runtime (264 MB).", harbor_cast::SERVICES[site]);
+    if MessageBoxW(h, wide(&prompt).as_ptr(), w!("Sign in on this PC"), MB_OKCANCEL | MB_ICONINFORMATION) != IDOK || !ready() {
+        return;
+    }
+    SIGNING_IN.store(true, Relaxed);
+    shutdown();
+    *STATUS.lock().unwrap() = "Preparing desktop sign-in…".into();
+    let window = h as usize;
+    thread::spawn(move || {
+        let result = harbor_cast::desktop_sign_in(&root(), site, |line| {
+            *STATUS.lock().unwrap() = line;
+        });
+        *STATUS.lock().unwrap() = match result {
+            Ok(()) => "Sign-in window closed.".into(),
+            Err(e) => format!("Sign-in error. {e}"),
+        };
+        PostMessageW(window as HWND, READY_MSG, 3, 0);
+    });
+}
+
 pub unsafe fn menu(h: HWND) -> bool {
+    if SIGNING_IN.load(Relaxed) {
+        details(h);
+        return true;
+    }
     let m = CreatePopupMenu();
     AppendMenuW(
         m,
@@ -146,6 +195,11 @@ pub unsafe fn menu(h: HWND) -> bool {
             w!("Set up / start TV")
         },
     );
+    let services = CreatePopupMenu();
+    for (i, name) in harbor_cast::SERVICES.iter().enumerate() {
+        AppendMenuW(services, MF_STRING, 100 + i, wide(name).as_ptr());
+    }
+    AppendMenuW(m, MF_POPUP, services as usize, w!("Sign in on this PC"));
     AppendMenuW(m, MF_STRING, 8, w!("Find Roku / install or update"));
     if roku::saved() {
         AppendMenuW(m, MF_STRING, 9, w!("Disable automatic Roku updates…"));
@@ -168,6 +222,9 @@ pub unsafe fn menu(h: HWND) -> bool {
     let n = TrackPopupMenu(m, TPM_RETURNCMD, r.left, r.bottom, 0, h, null());
     DestroyMenu(m);
     match n {
+        id if (100..100 + harbor_cast::SERVICES.len()).contains(&(id as usize)) => {
+            sign_in(h, id as usize - 100)
+        }
         1 => start(h, true),
         8 => {
             if running() {

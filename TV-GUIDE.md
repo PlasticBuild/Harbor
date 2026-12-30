@@ -10,7 +10,7 @@ A local Brave test page worked with remote typing, QR enlargement and streaming.
 
 1. Save Harbor.exe in a permanent writable folder. Exit older Harbor and Harbor Cast hosts. If you use Harbor DNS, restore any network settings that depend on the old host before retiring it. Stop the previous standalone Cast startup shortcut if you enabled it.
 2. Run Harbor normally as a standard Windows user. Choose **Roku TV → Set up / start TV**. Review the setup message and choose OK. Windows may show an unknown publisher warning.
-3. Harbor prepares FFmpeg (about 119 MB) and uses installed Brave or Brave Origin. If neither is detected, Harbor fetches a portable Brave package (about 264 MB). It checks the downloads against pinned SHA-256 values before extraction. No manual component install is necessary. Check **Roku TV → TV status and pairing code** for progress.
+3. Harbor prepares FFmpeg (about 119 MB) and its own Brave runtime (about 264 MB). It checks the downloads against pinned SHA-256 values before extraction. No manual component install is necessary. Check **Roku TV → TV status and pairing code** for progress.
 4. The installer opens and searches the local network. To reopen it later, select **Roku TV → Find Roku / install or update**.
 5. For hands-free startup, check **Roku TV → Start Harbor at Windows sign-in**. Close the dashboard to keep Harbor in the tray. Quitting Harbor stops the TV host. The TV setting is remembered separately from DNS filtering.
 
@@ -32,7 +32,15 @@ Windows protects the developer password under your Windows account using DPAPI. 
 
 For manual installation, open **Roku TV → Open Roku ZIP folder**, visit **http://&lt;Roku-IP&gt;** on the PC and sign in as **rokudev** with the developer password. Upload **Harbor-TV-0.4.0.zip** from this PC and choose Install or Replace. The ZIP contains this PC’s public certificate and local address. Keep it private.
 
-## 3. Sign in from the couch
+## 3. Sign in on the PC or TV
+
+### Before watching
+
+Choose **Roku TV → Sign in on this PC** and select a service. You can do this before pairing. Enter your credentials on the service’s website in the sign-in popup. Complete any verification and choose **Stay signed in** when offered. Close the popup and any verification windows when done. Normal playback runs in the background. A provider may open an external authentication window or display its web address. Repeat for other services.
+
+An enabled TV host pauses during desktop sign-in and resumes afterward. Check **TV status and pairing code** for a fresh code if pairing was pending. The paired Roku can use the same signed-in TV profile. Your ordinary browser profile and native Roku apps stay separate. Each service decides when to ask you to sign in again. To revoke access, sign out on the service’s website in this profile.
+
+### From the couch
 
 Use the arrows to choose a service and **OK** to open its website. Choose the website’s own Sign In button. Use **Replay** to switch to the pointer if arrows miss it. Fast Forward advances to the next control.
 
@@ -73,7 +81,7 @@ The silent preview responds faster. After several seconds, press Star for 720p H
 - Only the TV browser is streamed. The host uses a local browser control connection and Windows process audio capture. The PC and Roku use HTTPS with the public certificate supplied in the generated ZIP. The first pairing exchanges a device key. Reconnections use a fresh challenge. Windows protects the local pairing and certificate keys using DPAPI.
 - Anyone who controls the paired Roku can access your signed-in services. To revoke access choose **Roku TV → Forget paired Roku**. This stops the host and removes the local device pairing. It leaves the Brave profile and service accounts intact. Sign out of services separately if needed.
 - The TV profile is under `%LOCALAPPDATA%\HarborCast\TVBrowser`. The app sends individual key presses. It does not save a typed password or read the value of a login field. Screens and visible account information can appear in temporary video segments. Normal disconnect removes that session’s temporary directory. A crash can leave files behind.
-- The built-in browser option uses a pinned release. Keep Harbor updated. If you have regularly updated Brave installed, Harbor prefers it. Never upload browser data, a generated pairing ZIP, certificate keys or device keys to GitHub.
+- The built-in browser option uses a pinned release. Keep Harbor updated. Never upload browser data, a generated pairing ZIP, certificate keys or device keys to GitHub.
 
 ## If something goes wrong
 
