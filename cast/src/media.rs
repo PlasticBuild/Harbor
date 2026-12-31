@@ -187,7 +187,7 @@ fn pump(mut pipe: std::fs::File, rx: mpsc::Receiver<Vec<u8>>, stop: Arc<AtomicBo
         for bytes in rx.try_iter() {
             q.extend(bytes)
         }
-        while q.len() > 38400 {
+        while q.len() > 15360 {
             q.drain(..7680);
         }
         let mut data = [0u8; 7680];
@@ -218,16 +218,22 @@ pub fn start(exe: &Path, dir: &Path, mut browser: Browser, test: bool) -> Result
             "-loglevel",
             "error",
             "-y",
+            "-filter_threads",
+            "2",
             "-f",
             "mjpeg",
             "-probesize",
             "32",
             "-analyzeduration",
             "1",
+            "-threads",
+            "1",
             "-framerate",
             "30",
             "-i",
             "pipe:0",
+            "-avioflags",
+            "direct",
             "-f",
             "f32le",
             "-ar",
@@ -257,7 +263,7 @@ pub fn start(exe: &Path, dir: &Path, mut browser: Browser, test: bool) -> Result
             "-r",
             "30",
             "-g",
-            "18",
+            "3",
             "-sc_threshold",
             "0",
             "-b:v",
@@ -274,12 +280,16 @@ pub fn start(exe: &Path, dir: &Path, mut browser: Browser, test: bool) -> Result
             "48000",
             "-b:a",
             "128k",
+            "-max_interleave_delta",
+            "50000",
+            "-flush_packets",
+            "1",
             "-f",
             "hls",
             "-hls_time",
-            "0.6",
+            "0.1",
             "-hls_list_size",
-            "9",
+            "48",
             "-hls_delete_threshold",
             "4",
             "-hls_flags",

@@ -247,6 +247,12 @@ impl Browser {
             let msg = socket.read().map_err(|e| e.to_string())?;
             if let Message::Text(text) = msg {
                 let mut v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+                // A screenshot of a discarded page can stay pending until the socket timeout.
+                if method == "Page.captureScreenshot" && v["method"] == "Page.frameNavigated"
+                    && v["params"]["frame"]["parentId"].is_null()
+                {
+                    return Err("TV page changed".into());
+                }
                 if v["id"] == self.id {
                     if v.get("error").is_some() {
                         return Err(format!("Browser refused {method}"));
@@ -265,8 +271,11 @@ impl Browser {
         Ok(())
     }
     fn back(&mut self) -> Result<&'static str, String> {
-        if self.call("Runtime.evaluate", json!({"expression":"!!document.fullscreenElement","returnByValue":true}))?["result"]["value"] == true {
-            self.input("escape")?;
+        let exit = r#"document.fullscreenElement && Promise.race([
+            document.exitFullscreen().then(() => !document.fullscreenElement, () => false),
+            new Promise(resolve => setTimeout(() => resolve(false), 500))
+        ])"#;
+        if self.call("Runtime.evaluate", json!({"expression":exit,"awaitPromise":true,"returnByValue":true}))?["result"]["value"] == true {
             return Ok("page");
         }
         let history = self.call("Page.getNavigationHistory", json!({}))?;
@@ -281,6 +290,28 @@ impl Browser {
         self.navigate("about:blank")?;
         Ok("apps")
     }
+    fn restore_youtube(&mut self) {
+        let script = r#"(() => {
+            if (location.origin !== 'https://www.youtube.com' || location.pathname !== '/watch') return;
+            const key = 'harbor.restore';
+            const saved = sessionStorage.getItem(key);
+            if (!saved) return;
+            const [id, time] = JSON.parse(saved);
+            const player = document.querySelector('#movie_player');
+            if (new URL(location.href).searchParams.get('v') !== id ||
+                !(Date.now() - time >= 0 && Date.now() - time < 45000) || document.fullscreenElement) {
+                sessionStorage.removeItem(key);
+            } else if (player?.querySelector('video') && player.getBoundingClientRect().width > 0) {
+                sessionStorage.removeItem(key);
+                return true;
+            }
+        })()"#;
+        let ready = self.call("Runtime.evaluate", json!({"expression":script,"returnByValue":true}));
+        if ready.is_ok_and(|v| v["result"]["value"] == true) {
+            let restore = r#"if (location.origin === 'https://www.youtube.com' && location.pathname === '/watch') document.querySelector('#movie_player')?.requestFullscreen().catch(() => {})"#;
+            let _ = self.call("Runtime.evaluate", json!({"expression":restore,"userGesture":true}));
+        }
+    }
     fn audio_processes(&mut self) -> Result<Vec<u32>, String> {
         let session = std::mem::take(&mut self.session);
         let info = self.call("SystemInfo.getProcessInfo", json!({}));
@@ -290,10 +321,19 @@ impl Browser {
             .filter(|id| *id != 0).collect())
     }
     fn frame(&mut self) -> Result<Vec<u8>, String> {
-        let v = self.call(
+        let set_timeout = |ws: &mut WebSocket<MaybeTlsStream<TcpStream>>, duration| {
+            if let MaybeTlsStream::Plain(s) = ws.get_mut() {
+                s.set_read_timeout(Some(duration)).map_err(|e| e.to_string())?;
+            }
+            Ok::<(), String>(())
+        };
+        set_timeout(self.ws.as_mut().unwrap(), Duration::from_millis(400))?;
+        let frame = self.call(
             "Page.captureScreenshot",
             json!({"format":"jpeg","quality":76,"optimizeForSpeed":true}),
-        )?;
+        );
+        set_timeout(self.ws.as_mut().unwrap(), Duration::from_secs(6))?;
+        let v = frame?;
         STANDARD
             .decode(v["data"].as_str().ok_or("Missing frame")?)
             .map_err(|e| e.to_string())
@@ -413,12 +453,13 @@ impl Browser {
         processes: Arc<Mutex<Vec<u32>>>,
         test: bool,
     ) {
-        let mut bad = 0;
+        let mut last_frame = Instant::now();
         let mut field = None;
         let mut refresh = Instant::now();
         loop {
             let start = Instant::now();
             if start >= refresh {
+                self.restore_youtube();
                 if let Ok(ids) = self.audio_processes() {
                     *processes.lock().unwrap() = ids;
                 }
@@ -476,12 +517,11 @@ impl Browser {
             }
             match self.frame() {
                 Ok(jpeg) => {
-                    bad = 0;
+                    last_frame = Instant::now();
                     *frames.lock().unwrap() = jpeg
                 }
                 Err(_) => {
-                    bad += 1;
-                    if bad >= 5 {
+                    if last_frame.elapsed() > Duration::from_secs(8) {
                         return;
                     }
                 }

@@ -51,8 +51,8 @@
       <Label id="scanHint" translation="[45,636]" width="1190" font="font:SmallSystemFont" horizAlign="center"/>
     </Group>
     <Timer id="qrTimer" duration="45" repeat="false"/>
-    <Timer id="refresh" duration="0.08" repeat="true"/>
-    <Timer id="feedback" duration="1.9" repeat="false"/>
+    <Timer id="refresh" duration="0.055" repeat="true"/>
+    <Timer id="feedback" duration="1.15" repeat="false"/>
     <Timer id="fade" duration="4" repeat="false"/>
     <Timer id="watchdog" duration="18" repeat="false"/>
   </children>

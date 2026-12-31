@@ -105,6 +105,28 @@ fn asset(path: &str) -> Option<(&'static str, &str)> {
     }
     Some(("video/mp2t", path))
 }
+// Opening FFmpeg's playlist during its Windows rename can stall publication.
+fn last_segment(dir: &Path) -> std::io::Result<Option<u32>> {
+    let mut newest = None;
+    for item in fs::read_dir(dir)? {
+        let name = item?.file_name();
+        if let Some(n) = name.to_str().and_then(|s| s.strip_prefix("part")?.strip_suffix(".ts")?.parse::<u32>().ok()) {
+            newest = newest.max(Some(n));
+        }
+    }
+    Ok(newest)
+}
+fn playlist(dir: &Path) -> std::io::Result<Vec<u8>> {
+    use std::fmt::Write;
+    let end = last_segment(dir)?.ok_or(std::io::ErrorKind::NotFound)?;
+    let start = end.saturating_sub(47);
+    let mut list = format!("#EXTM3U\n#EXT-X-START:TIME-OFFSET=-0.1,PRECISE=YES\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:{start}\n#EXT-X-INDEPENDENT-SEGMENTS\n");
+    // The encoder publishes a complete, fixed three-frame GOP at 30 fps per file.
+    for i in start..=end {
+        writeln!(list, "#EXTINF:0.100000,\npart{i}.ts").unwrap();
+    }
+    Ok(list.into_bytes())
+}
 fn response(r: Request, code: u16, msg: &str) {
     let _ = r.respond(
         Response::from_string(msg)
@@ -380,12 +402,7 @@ pub fn serve(
         let dir = directory.as_ref().unwrap();
         if matches!(path, "state" | "sync") && r.method() == &Method::Get {
             last = Instant::now();
-            let state = if fs::read_to_string(dir.path().join("live.m3u8"))
-                .unwrap_or_default()
-                .matches("#EXTINF")
-                .count()
-                >= 3
-            {
+            let state = if matches!(last_segment(dir.path()), Ok(Some(2..))) {
                 "live"
             } else if !cap.frames.lock().unwrap().is_empty() {
                 "preview"
@@ -463,6 +480,8 @@ pub fn serve(
             }
             let bytes = if file == "preview.jpg" {
                 Ok(cap.frames.lock().unwrap().clone())
+            } else if file == "live.m3u8" {
+                playlist(dir.path())
             } else {
                 fs::read(dir.path().join(file))
             };
@@ -505,6 +524,14 @@ fn pairing_expiration() {
 }
 #[test]
 fn media_only() {
+    let dir = tempfile::tempdir().unwrap();
+    for i in 0..50 {
+        fs::write(dir.path().join(format!("part{i}.ts")), []).unwrap();
+    }
+    fs::write(dir.path().join("part50.ts.tmp"), []).unwrap();
+    let list = String::from_utf8(playlist(dir.path()).unwrap()).unwrap();
+    assert_eq!(list.matches("#EXTINF").count(), 48);
+    assert!(list.contains("#EXT-X-MEDIA-SEQUENCE:2\n") && list.ends_with("part49.ts\n"));
     for bad in [
         "../part1.ts",
         "part.ts",

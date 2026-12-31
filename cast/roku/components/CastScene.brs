@@ -13,6 +13,7 @@ sub init()
     m.fade.observeField("fire","hideGuide")
     m.watchdog.observeField("fire","videoTimeout")
     m.player.observeField("state","videoChanged")
+    m.player.observeField("position","alignLive")
     m.saved=CreateObject("roRegistrySection","HarborTV3")
     m.ip=m.saved.read("ip")
     if m.ip=invalid then m.ip=""
@@ -339,11 +340,27 @@ sub watch()
     content.title="Harbor Cast"
     m.player.content=content
     m.player.visible=true
+    m.alignPending=true
     m.player.control="play"
     m.watchdog.control="start"
     m.top.setFocus(true)
     feedback()
     showGuide()
+end sub
+
+sub alignLive()
+    if m.mode<>"watch" or m.alignPending<>true or m.player.state<>"playing" then return
+    playTime=m.player.position
+    if playTime=invalid then return
+    if playTime<2 then return
+    edge=m.player.duration
+    if edge=invalid then return
+    m.alignPending=false
+    if edge=playTime and int(edge)=edge
+        m.player.seek=edge
+    else if edge-playTime>=0.65 and edge-playTime<=5
+        m.player.seek=playTime+0.35
+    end if
 end sub
 
 sub videoChanged()

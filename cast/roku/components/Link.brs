@@ -102,12 +102,12 @@ sub connectPC()
                     msgData.position=parts[4]
                     msgData.audioFailed=parts[5]
                     interval=500
-                    if parts[2]="yes" then interval=100
+                    if parts[2]="yes" then interval=65
                 end if
                 m.top.reply=msgData
             end if
         end if
-        ev=wait(60,port)
+        ev=wait(35,port)
         if type(ev)="roSGNodeEvent"
             action=ev.getData()
             if left(action,6)="press:"

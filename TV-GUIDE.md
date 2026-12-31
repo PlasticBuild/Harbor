@@ -1,10 +1,10 @@
 # Harbor TV on Roku
 
-[Download Harbor 0.6.10 for Windows 11 x64](https://github.com/PlasticBuild/Harbor-DNS/releases/download/v0.6.10/Harbor.exe) · [Release notes and checksums](https://github.com/PlasticBuild/Harbor-DNS/releases/tag/v0.6.10)
+**Local test build for Windows 11 x64.** Extract the ZIP to a writable folder and keep Harbor.exe and Harbor.update together.
 
 If Harbor Cast is missing, open **Roku TV → Find Roku / install or update** on the PC and select **Install Harbor**. Automatic channel updates only upgrade an existing Harbor Cast installation.
 
-Harbor 0.6.10 combines the Windows DNS app and a background Brave browser for Roku. Open **Roku TV** in Harbor to set up the channel. The PC does the processing and must stay powered on, awake, signed in and connected to the same home network. No DNS changes, hotspot or separate Cast launcher are required.
+Harbor 0.6.12 combines the Windows DNS app and a background Brave browser for Roku. Open **Roku TV** in Harbor to set up the channel. The PC does the processing and must stay powered on, awake, signed in and connected to the same home network. No DNS changes, hotspot or separate Cast launcher are required.
 
 A local Brave test page worked with remote typing, QR enlargement and streaming. Physical Roku installation and commercial streaming accounts have not been tested. Some services reject background browsers or show black video. Harbor does not remove in-stream ads or bypass protected playback.
 
@@ -28,11 +28,11 @@ A local Brave test page worked with remote typing, QR enlargement and streaming.
 
 Harbor checks GitHub at startup and every 12 hours. A standard user running from a writable folder receives signed stable releases automatically. Harbor waits for the TV to be idle and manual DNS sessions to end, then restarts in the tray. Use **More → Check for updates** for an immediate check. See [update details](README.md#automatic-updates).
 
-This Windows release includes Harbor Cast **0.4.3**. When you run a newer Windows build with a newer channel, Harbor checks your selected Roku at TV host startup and every 15 minutes while paired and idle. Keep Developer Mode enabled. Harbor checks the saved serial and looks for the same device if its IP changed. It skips an empty slot, another app, an unknown or newer version, or a running developer channel.
+This Windows release includes Harbor Cast **0.4.5**. When you run a newer Windows build with a newer channel, Harbor checks your selected Roku at TV host startup and every 15 minutes while paired and idle. Keep Developer Mode enabled. Harbor checks the saved serial and looks for the same device if its IP changed. It skips an empty slot, another app, an unknown or newer version, or a running developer channel.
 
 Windows protects the developer password under your Windows account using DPAPI. **Roku TV → Disable automatic Roku updates** removes this saved password. **Forget paired Roku** also revokes TV pairing. To change devices or credentials, run **Find Roku / install or update** again.
 
-For manual installation, open **Roku TV → Open Roku ZIP folder**, visit **http://&lt;Roku-IP&gt;** on the PC and sign in as **rokudev** with the developer password. Upload **Harbor-TV-0.4.3.zip** from this PC and choose Install or Replace. The ZIP contains this PC’s public certificate and local address. Keep it private.
+For manual installation, open **Roku TV → Open Roku ZIP folder**, visit **http://&lt;Roku-IP&gt;** on the PC and sign in as **rokudev** with the developer password. Upload **Harbor-TV-0.4.5.zip** from this PC and choose Install or Replace. The ZIP contains this PC’s public certificate and local address. Keep it private.
 
 ## Control the same session from your phone or PC
 
@@ -45,7 +45,7 @@ Connect Harbor Cast on Roku and leave the streaming service list open.
 
 ## 3. Sign in on the PC or TV
 
-**YouTube in 0.6.10** — You can watch signed out. If YouTube stops playing, press Back until you reach the launcher and Back again to end the session. On your PC choose **Sign in to streaming services → YouTube → OK**, select **Sign in** on YouTube, then close the popup and reopen Harbor on Roku. Anyone using the paired Roku can use this account. Signing in may help, but we have not verified that it fixes playback. SponsorBlock skips some community-marked segments. YouTube can still show ads.
+**YouTube in 0.6.12** — When YouTube shows a refresh error after playback starts, Harbor tries to reopen the same video near the last position. Signed-out YouTube playback may still stop around the first minute. A refresh can interrupt playback and may fail. Harbor tries to restore fullscreen if you were using it. Another retry requires at least 10 seconds of progress since the previous attempt. If YouTube still stops playing, press Back until you reach the launcher and Back again to end the session. On your PC choose **Sign in to streaming services → YouTube → OK**, select **Sign in** on YouTube, then close the popup and reopen Harbor on Roku. Anyone using the paired Roku can use this account. Signing in may help, but we have not verified that it fixes playback. SponsorBlock skips some community-marked segments. YouTube can still show ads.
 
 ### Before watching
 
